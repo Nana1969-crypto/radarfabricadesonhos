@@ -1,0 +1,89 @@
+import { useEffect, useRef, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { api, data, dataHora, rot, useApi, useEditor, useRadar, type Linha } from "../api.ts";
+import { Cabecalho, Confirmar, Dialogo, Estado, Externo, Ficha, Filtro, Formulario, Historico, Selo, Tabela } from "../componentes.tsx";
+import { useFiltros } from "./Oportunidades.tsx";
+
+export function Biblioteca() {
+  const { meta: { vocabulario: v } } = useRadar(), editor = useEditor(), ir = useNavigate(), { f, mudar } = useFiltros(), [novo, setNovo] = useState(false);
+  const { dados, erro } = useApi<Linha[]>("/biblioteca");
+  const [busca, setBusca] = useState("");
+  const q = new URLSearchParams(); for (const k of ["q", "artigo", "paragrafo", "inciso", "norma", "mecanismo"]) if (f(k)) q.set(k, f(k));
+  const ativa = ["q", "artigo", "paragrafo", "inciso"].some((k) => f(k));
+  const r = useApi<Linha>(ativa ? `/biblioteca/busca?${q}` : null);
+  return <><Cabecalho titulo="Biblioteca jurídica" sub="Textos oficiais armazenados, com versões e histórico. Estar na biblioteca não significa estar em vigor: confira a situação de vigência." acoes={editor && <button className="botao" onClick={() => setNovo(true)}>Incluir norma</button>} />
+    <form className="filtros" onSubmit={(e) => { e.preventDefault(); mudar("q")(busca); }}>
+      <label className="filtro busca"><span>Assunto ou palavra-chave</span><input type="search" defaultValue={f("q")} onChange={(e) => setBusca(e.target.value)} placeholder="Ex.: prorrogação do prazo de captação" /></label>
+      {(["artigo", "paragrafo", "inciso"] as const).map((k) => <label key={k} className="filtro" style={{ maxWidth: 110 }}><span>{{ artigo: "Artigo", paragrafo: "Parágrafo", inciso: "Inciso" }[k]}</span><input value={f(k)} onChange={(e) => mudar(k)(e.target.value)} placeholder={{ artigo: "18", paragrafo: "3 ou único", inciso: "II" }[k]} /></label>)}
+      <Filtro rotulo="Norma" valor={f("norma")} mudar={mudar("norma")} opcoes={(dados ?? []).map((n) => ({ valor: String(n.id), rotulo: n.apelido || n.nome }))} /><Filtro rotulo="Mecanismo" valor={f("mecanismo")} mudar={mudar("mecanismo")} opcoes={v.mecanismosNorma} /><button className="botao">Pesquisar</button></form>
+    {ativa && <section className="painel"><h2>Resultados</h2>{!r.dados ? <Estado erro={r.erro} /> : [...r.dados.dispositivos, ...r.dados.trechos].length === 0 ? <Estado vazio="Nenhum trecho encontrado nos textos armazenados." /> : <div>{[...r.dados.dispositivos, ...r.dados.trechos].map((x: Linha, i: number) => <div className="fundamento" key={i}><h3><Link to={`/biblioteca/${x.norma_id}`}>{x.norma}</Link>, {x.rotulo}</h3><div className="meta">{x.estrutura && <span>{x.estrutura}</span>}<span>versão {x.versao}</span><Selo valor={x.vigencia}>{rot(v.vigencias, x.vigencia)}</Selo></div><div className="trecho">{x.texto}</div></div>)}</div>}</section>}
+    {!dados ? <Estado erro={erro} /> : !dados.length ? <Estado vazio="Nenhuma norma cadastrada." /> : <Tabela linhas={dados.filter((n) => !f("mecanismo") || n.mecanismo === f("mecanismo"))} colunas={[
+      { titulo: "Norma", valor: (n) => <><Link to={`/biblioteca/${n.id}`}>{n.nome}</Link><small>{n.apelido ?? n.ementa?.slice(0, 120)}</small></> }, { titulo: "Mecanismo", valor: (n) => rot(v.mecanismosNorma, n.mecanismo) }, { titulo: "Vigência", valor: (n) => <><Selo valor={n.vigencia}>{rot(v.vigencias, n.vigencia)}</Selo>{n.vigencia_verificada_em && <small>conferida em {data(n.vigencia_verificada_em)}</small>}</> },
+      { titulo: "Texto armazenado", valor: (n) => n.versao ? <>Versão {n.versao}<small>{n.artigos ? `${n.artigos} artigos` : `${n.trechos} trechos`}, coletada em {data(n.coletada_em)}</small>{n.pendentes > 0 && <Selo valor="pendente">Nova versão a validar</Selo>}</> : <><Selo valor="pendente">Sem texto</Selo>{n.falha && <small>{n.falha}</small>}</> }, { titulo: "Consulta à fonte", valor: (n) => n.ultima_verificacao ? data(n.ultima_verificacao) : <span className="ausente">Nunca</span> },
+    ]} />}
+    {novo && <Formulario entidade="normas" preencher={{ vigencia: "nao_verificada" }} fechar={() => setNovo(false)} aoSalvar={(n) => ir(`/biblioteca/${n.id}`)} />}</>;
+}
+
+function Comparacao({ versao, decidir, fechar }: { versao: Linha; decidir?: (ok: boolean) => void; fechar: () => void }) {
+  const { dados, erro } = useApi<Linha>(`/versoes/${versao.id}/comparar`);
+  return <Dialogo largo titulo={`Comparar versão ${versao.numero}`} fechar={fechar}><div className="dialogo-corpo">{versao.nota && <div className="aviso">{versao.nota}</div>}{!dados ? <Estado erro={erro} /> : dados.base == null ? <Estado vazio="Não há versão anterior para comparar." /> : <><p>{dados.mudancas.length} dispositivo(s) com diferença em relação à versão {dados.base}.</p>{dados.mudancas.slice(0, 200).map((m: Linha, i: number) => <div key={i} className="mudanca"><h3>{m.rotulo} <small>({{ incluido: "incluído", excluido: "excluído", alterado: "alterado" }[m.tipo as string]})</small></h3><div className="lado">{m.antes && <div className="antes"><strong>Antes</strong><br />{m.antes}</div>}{m.depois && <div className="depois"><strong>Depois</strong><br />{m.depois}</div>}</div></div>)}</>}</div>
+    {decidir && <div className="dialogo-acoes"><button className="botao secundario" onClick={() => decidir(false)}>Rejeitar versão</button><button className="botao" onClick={() => decidir(true)}>Validar e usar esta versão</button></div>}</Dialogo>;
+}
+
+export function Norma() {
+  const { id } = useParams(), { meta, avisar, usuario } = useRadar(), v = meta.vocabulario, editor = useEditor(), ir = useNavigate();
+  const { dados: n, erro, recarregar } = useApi<Linha>(`/biblioteca/${id}`), todas = useApi<Linha[]>("/biblioteca");
+  const [aba, setAba] = useState("texto"), [t, setT] = useState(""), [ver, setVer] = useState<Linha | null>(null), [ocupado, setO] = useState(false);
+  const arq = useRef<HTMLInputElement>(null);
+  if (!n) return <Estado erro={erro} />;
+  const agir = async (f: () => Promise<Linha>) => { setO(true); try { const r = await f(); avisar({ inalterada: "Sem alteração em relação ao texto armazenado.", primeira: "Texto armazenado.", pendente: `Nova versão coletada, com ${r.mudancas} diferença(s). Valide para usar.` }[r.situacao as string] ?? "Pronto."); recarregar(); } catch (e: any) { avisar(e.message, true); recarregar(); } finally { setO(false); } };
+  const pend = n.versoes.find((x: Linha) => x.estado === "pendente");
+  let est = "";
+  return <><Cabecalho voltar={{ para: "/biblioteca", rotulo: "Biblioteca jurídica" }} titulo={n.nome} sub={n.apelido} acoes={editor && <><button className="botao" disabled={ocupado} onClick={() => agir(() => api(`/biblioteca/${id}/verificar`, { metodo: "POST" }))}>{ocupado ? "Consultando…" : "Consultar fonte oficial"}</button><button className="botao secundario" disabled={ocupado} onClick={() => arq.current!.click()}>Enviar arquivo</button><button className="botao secundario" onClick={() => setT("vigencia")}>Conferir vigência</button><button className="botao secundario" onClick={() => setT("editar")}>Editar</button><input ref={arq} type="file" hidden accept=".pdf,.html,.htm,.txt" onChange={(e) => { const a = e.target.files?.[0]; e.target.value = ""; if (a) agir(() => api(`/biblioteca/${id}/arquivo`, { arquivo: a })); }} /></>} />
+    <div className="painel meta" style={{ gap: "14px 32px", color: "inherit" }}><Selo valor={n.vigencia}>{rot(v.vigencias, n.vigencia)}</Selo><Externo href={n.link_oficial}>Página oficial</Externo><span>{n.ultima_verificacao ? `Fonte consultada em ${data(n.ultima_verificacao)}` : "Fonte ainda não consultada"}</span></div>
+    {pend && <div className="aviso">A versão {pend.numero} foi coletada em {dataHora(pend.coletada_em)} e aguarda validação. <button className="link" onClick={() => setVer(pend)}>Comparar e decidir</button></div>}
+    <div className="abas" role="tablist">{[["texto", "Texto"], ["dados", "Dados"], ["versoes", `Versões (${n.versoes.length})`], ["relacoes", "Relações"], ["historico", "Histórico"]].map(([k, r]) => <button key={k} role="tab" aria-selected={aba === k} onClick={() => setAba(k)}>{r}</button>)}</div>
+    {aba === "texto" && (n.dispositivos.length ? <section className="painel">{n.dispositivos.map((d: Linha) => { const novo = d.estrutura !== est; est = d.estrutura; return <div key={d.id}>{novo && d.estrutura && <div className="estrutura">{d.estrutura}</div>}<div className={`dispositivo ${d.tipo}`}>{d.texto}</div></div>; })}</section> : n.trechos_livres.length ? <section className="painel">{n.trechos_livres.map((x: Linha) => <div key={x.id} className="fundamento"><small>{x.rotulo}</small><div style={{ whiteSpace: "pre-line", maxWidth: "80ch" }}>{x.texto}</div></div>)}</section> : <Estado vazio="O texto ainda não foi armazenado. Consulte a fonte oficial ou envie o arquivo baixado do site do órgão." />)}
+    {aba === "dados" && <Ficha entidade="normas" l={n} />}
+    {aba === "versoes" && (n.versoes.length ? <Tabela linhas={n.versoes} colunas={[{ titulo: "Versão", valor: (x) => x.numero }, { titulo: "Estado", valor: (x) => <Selo valor={x.estado}>{{ atual: "Em uso", pendente: "A validar", substituida: "Substituída", rejeitada: "Rejeitada" }[x.estado as string]}</Selo> }, { titulo: "Coletada em", valor: (x) => dataHora(x.coletada_em) }, { titulo: "Origem", valor: (x) => /^http/.test(x.origem) ? <Externo href={x.origem} /> : x.origem }, { titulo: "Validação", valor: (x) => x.validada_por ? `${x.validada_por}, ${data(x.validada_em)}` : "" }, { titulo: "Ações", valor: (x) => <><a href={`/api/versoes/${x.id}/arquivo`}>Baixar original</a>{x.numero > 1 && <> <button className="link" onClick={() => setVer(x)}>Comparar</button></>}</> }]} /> : <Estado vazio="Nenhuma versão armazenada." />)}
+    {aba === "relacoes" && <section className="painel">{n.relacoes.length ? <ul className="lista">{n.relacoes.map((r: Linha) => <li key={`${r.id}${r.lado}`}>{r.lado === "origem" ? { altera: "Altera", revoga: "Revoga", regulamenta: "Regulamenta", complementa: "Complementa" }[r.tipo as string] : { altera: "É alterada por", revoga: "É revogada por", regulamenta: "É regulamentada por", complementa: "É complementada por" }[r.tipo as string]} <Link to={`/biblioteca/${r.norma_id}`}>{r.nome}</Link></li>)}</ul> : <Estado vazio="Nenhuma relação registrada." />}
+      {editor && <form className="filtros" style={{ margin: "18px 0 0" }} onSubmit={async (e) => { e.preventDefault(); const f = new FormData(e.currentTarget); try { await api(`/biblioteca/${id}/relacoes`, { corpo: { tipo: f.get("tipo"), relacionada_id: Number(f.get("outra")) } }); recarregar(); } catch (x: any) { avisar(x.message, true); } }}><label className="filtro"><span>Esta norma</span><select name="tipo"><option value="altera">altera</option><option value="revoga">revoga</option><option value="regulamenta">regulamenta</option><option value="complementa">complementa</option></select></label><label className="filtro busca"><span>Outra norma</span><select name="outra">{todas.dados?.filter((x) => x.id !== n.id).map((x) => <option key={x.id} value={x.id}>{x.nome}</option>)}</select></label><button className="botao secundario">Incluir relação</button></form>}</section>}
+    {aba === "historico" && <div className="colunas"><section className="painel"><h2>Alterações</h2><Historico itens={n.auditoria} /></section><section className="painel"><h2>Consultas à fonte</h2>{n.consultas.length ? <ul className="lista">{n.consultas.map((c: Linha) => <li key={c.id}>{dataHora(c.em)}: {c.detalhe}</li>)}</ul> : <Estado vazio="Nenhuma consulta registrada." />}</section></div>}
+    {t === "editar" && <Formulario entidade="normas" registro={n} fechar={() => setT("")} aoSalvar={recarregar} />}
+    {t === "vigencia" && <Formulario entidade="normas" registro={n} titulo="Conferir vigência" somente={["vigencia", "vigencia_verificada_em", "observacoes"]} fixos={{ vigencia_verificada_em: meta.hoje }} fechar={() => setT("")} aoSalvar={recarregar} />}
+    {t === "excluir" && <Confirmar titulo="Excluir norma" texto="A norma e todas as versões armazenadas serão excluídas." acao="Excluir" fechar={() => setT("")} aoConfirmar={async () => { await api(`/normas/${id}`, { metodo: "DELETE" }); ir("/biblioteca"); }} />}
+    {ver && <Comparacao versao={ver} fechar={() => setVer(null)} decidir={ver.estado === "pendente" && editor ? async (ok) => { try { await api(`/versoes/${ver.id}/decidir`, { corpo: { aprovar: ok } }); avisar(ok ? "Versão em uso. Confira a vigência." : "Versão rejeitada."); setVer(null); recarregar(); } catch (e: any) { avisar(e.message, true); } } : undefined} />}
+    {aba === "dados" && usuario.papel === "admin" && <button className="link" onClick={() => setT("excluir")}>Excluir esta norma</button>}</>;
+}
+
+const guias = {
+  captacao: { nome: "Captação cultural", sub: "Editais, patrocinadores, compatibilidade e contatos.", ex: ["Quais editais estão abertos?", "Quais oportunidades combinam com o projeto dos violoncelos?", "Quais empresas têm cadastro contínuo?", "Que contatos preciso acompanhar?"] },
+  normativo: { nome: "Inteligência normativa", sub: "Regras da Lei Rouanet, da LIC/RS e da legislação cultural, com base na biblioteca.", ex: ["O prazo de captação na Lei Rouanet pode ser prorrogado?", "Qual o limite de remuneração do captador na Rouanet?", "Como funciona a prestação de contas na LIC/RS?"] },
+};
+export function Assistentes() {
+  const { meta, avisar } = useRadar(), v = meta.vocabulario, { f, mudar } = useFiltros();
+  const qual = f("a") === "normativo" ? "normativo" : "captacao", g = guias[qual];
+  const { dados, erro, recarregar } = useApi<Linha[]>(`/assistentes/${qual}`);
+  const [texto, setTexto] = useState(""), [enviando, setE] = useState<string | null>(null), fim = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (dados?.length || enviando) fim.current?.scrollIntoView({ block: "end" }); }, [dados, enviando]);
+  const enviar = async (p: string) => { if (p.trim().length < 5 || enviando) return; setE(p); setTexto(""); try { await api(`/assistentes/${qual}`, { corpo: { pergunta: p } }); recarregar(); } catch (e: any) { avisar(e.message, true); setTexto(p); } finally { setE(null); } };
+  return <><Cabecalho titulo="Assistentes" sub={g.sub} acoes={dados?.length ? <button className="botao secundario" onClick={async () => { await api(`/assistentes/${qual}`, { metodo: "DELETE" }); recarregar(); }}>Limpar conversa</button> : undefined} />
+    <div className="abas" role="tablist">{Object.entries(guias).map(([k, x]) => <button key={k} role="tab" aria-selected={qual === k} onClick={() => mudar("a")(k)}>{x.nome}</button>)}</div>
+    {!meta.ia && <div className="aviso aviso-info">A IA não está configurada. O assistente localiza {qual === "normativo" ? "os dispositivos pertinentes" : "os dados cadastrados"}, mas não redige análises.</div>}
+    {erro && <Estado erro={erro} />}
+    {dados?.map((c) => <div key={c.id}><div className="pergunta">{c.pergunta}</div><div className="resposta">{qual === "normativo" ? <RespostaNorma r={c.resposta} v={v} /> : <RespostaCaptacao r={c.resposta} />}</div></div>)}
+    {enviando && <><div className="pergunta">{enviando}</div><Estado vazio="Pesquisando…" /></>}
+    {dados && !dados.length && !enviando && <div className="sugestoes">{g.ex.map((x) => <button key={x} className="botao secundario" onClick={() => enviar(x)}>{x}</button>)}</div>}
+    <div ref={fim} />
+    <form className="perguntar" onSubmit={(e) => { e.preventDefault(); enviar(texto); }}><textarea rows={2} value={texto} aria-label="Pergunta" placeholder="Escreva sua pergunta" onChange={(e) => setTexto(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enviar(texto); } }} /><button className="botao" disabled={Boolean(enviando)}>Perguntar</button></form></>;
+}
+const Avisos = ({ l }: { l: string[] }) => (l?.length ? <div className="aviso" style={{ margin: "16px 0 0" }}><ul style={{ margin: 0 }}>{l.map((x) => <li key={x}>{x}</li>)}</ul></div> : null);
+function RespostaNorma({ r, v }: { r: Linha; v: any }) {
+  return <><p className="resposta-texto">{r.resposta}</p>
+    {r.fundamentos.map((f: Linha, i: number) => <div key={i} className="fundamento" style={i ? {} : { marginTop: 16 }}><h3><Link to={`/biblioteca/${f.norma_id}`}>{f.norma}</Link>, {f.dispositivo}</h3><div className="meta"><strong>{f.natureza === "texto_legal" ? "Texto legal" : "Orientação administrativa"}</strong><Selo valor={f.vigencia}>{rot(v.vigencias, f.vigencia)}</Selo></div><blockquote className="trecho">{f.trecho}</blockquote><div className="meta"><span>Versão {f.versao}, coletada em {data(f.coletada_em)}</span><span>{f.ultima_verificacao ? `Fonte consultada em ${data(f.ultima_verificacao)}` : "Arquivo enviado pela equipe"}</span><Externo href={f.link}>Fonte oficial</Externo></div></div>)}
+    {r.interpretacao && <div className="fundamento"><h3>Análise produzida pela IA</h3><p className="resposta-texto">{r.interpretacao}</p><small>Não é texto legal nem orientação oficial.</small></div>}
+    {r.conflitos?.length > 0 && <div className="aviso aviso-erro" style={{ margin: "16px 0 0" }}><strong>Conflito entre fontes. Peça conferência humana.</strong><ul>{r.conflitos.map((x: string) => <li key={x}>{x}</li>)}</ul></div>}<Avisos l={r.avisos} /></>;
+}
+function RespostaCaptacao({ r }: { r: Linha }) {
+  return <><p className="resposta-texto">{r.resposta}</p>{r.itens?.length > 0 && <ul className="lista" style={{ marginTop: 14 }}>{r.itens.map((i: Linha) => <li key={i.link + i.titulo}><Link to={i.link}>{i.titulo}</Link><br /><small>{i.detalhe}</small></li>)}</ul>}{r.fontes?.length > 0 && <div className="fundamento" style={{ marginTop: 16 }}><h3>Fontes consultadas na web</h3><ul>{r.fontes.map((f: Linha) => <li key={f.url}><Externo href={f.url}>{f.titulo}</Externo></li>)}</ul></div>}<Avisos l={r.avisos} /></>;
+}

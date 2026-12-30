@@ -1,0 +1,2 @@
+{ "name": "Radar Fábrica de Sonhos", "short_name": "Radar", "description": "Inteligência e Captação de Oportunidades Culturais", "lang": "pt-BR", "start_url": "/", "display": "standalone", "background_color": "#F4F6FA", "theme_color": "#12284C",
+  "icons": [ { "src": "/icone-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" }, { "src": "/icone-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" } ] }

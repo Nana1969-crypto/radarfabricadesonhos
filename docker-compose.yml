@@ -1,0 +1,23 @@
+services:
+  radar:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PASTA_DADOS: /dados
+      PORT: "3000"
+      HOST: 0.0.0.0
+      ATRAS_DE_PROXY: "true"
+    volumes:
+      - radar_dados:/dados
+  # Endereço público com HTTPS automático. Defina DOMINIO no arquivo .env.
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${DOMINIO:?defina DOMINIO no .env} --to radar:3000
+    ports: ["80:80", "443:443"]
+    volumes:
+      - caddy_dados:/data
+volumes:
+  radar_dados:
+  caddy_dados:

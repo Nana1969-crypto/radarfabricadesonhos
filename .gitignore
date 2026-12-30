@@ -1,0 +1,5 @@
+node_modules/
+dist/
+armazenamento/
+.env
+*.log
