@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { api, data, plano, reais, rot, useApi, useEditor, useRadar, type Linha } from "../api.ts";
-import { Busca, Cabecalho, Confirmar, Estado, Externo, Ficha, Filtro, Formulario, Historico, Selo, Tabela } from "../componentes.tsx";
+import { api, data, dataHora, plano, reais, rot, useApi, useEditor, useRadar, type Linha } from "../api.ts";
+import { Busca, Cabecalho, Confirmar, Dialogo, Estado, Externo, Ficha, Filtro, Formulario, Historico, Selo, Tabela } from "../componentes.tsx";
 import { useFiltros } from "./Oportunidades.tsx";
 import { DataCurta } from "./Painel.tsx";
 
@@ -15,20 +15,35 @@ export function Projetos() {
     {novo && <Formulario entidade="projetos" fechar={() => setNovo(false)} aoSalvar={(p) => ir(`/projetos/${p.id}`)} />}</>;
 }
 
+function ConferirSalic({ p, fechar, aoSalvar, informarPrazo }: { p: Linha; fechar: () => void; aoSalvar: () => void; informarPrazo: () => void }) {
+  const { avisar } = useRadar(), [r, setR] = useState<Linha | null>(null), [erro, setErro] = useState(""), [ocupado, setOcupado] = useState(false);
+  useEffect(() => { let vivo = true; api(`/salic/projetos/${p.id}`, { metodo: "POST" }).then((x) => vivo && setR(x), (e) => vivo && setErro(e.message)); return () => { vivo = false; }; }, [p.id]);
+  const mostra = (k: string, x: unknown) => x == null ? <span className="ausente">Não informado</span> : k.startsWith("valor") ? reais(x as number) : data(x as string);
+  const faltaPrazo = p.situacao === "em_captacao" && !p.captacao_fim;
+  const aplicar = async () => { setOcupado(true); try { await api(`/salic/projetos/${p.id}/aplicar`, { metodo: "POST" }); aoSalvar(); if (faltaPrazo) informarPrazo(); else { avisar("Dados do SALIC aplicados."); fechar(); } } catch (e: any) { setErro(e.message); setOcupado(false); } };
+  return <Dialogo titulo="Consulta ao SALIC" fechar={fechar} largo><div className="dialogo-corpo">{erro && <p className="erro" role="alert">{erro}</p>}{!r ? !erro && <p>Consultando o SALIC…</p> : <>
+    <dl className="ficha"><div><dt>Nome no SALIC</dt><dd>{r.salic.nome}</dd></div><div><dt>Proponente</dt><dd>{r.salic.proponente}</dd></div><div><dt>Situação no SALIC</dt><dd>{r.salic.situacao}</dd></div></dl>
+    <Tabela linhas={r.comparacao} chave={(c) => c.campo} colunas={[{ titulo: "Dado", valor: (c) => c.rotulo }, { titulo: "No Radar", valor: (c) => mostra(c.campo, c.radar) }, { titulo: "No SALIC", valor: (c) => mostra(c.campo, c.salic) }, { titulo: "Resultado", valor: (c) => c.igual ? "Igual" : <strong>Diferente</strong> }]} />
+    {faltaPrazo && <p>O SALIC não informa o fim do prazo de captação nesta consulta. Depois de aplicar, informe a data que consta na portaria de autorização.</p>}
+    <div className="dialogo-acoes"><Externo href={r.endereco}>Registro oficial</Externo><button className="botao secundario" onClick={fechar}>Fechar sem alterar</button><button className="botao" disabled={ocupado} onClick={aplicar}>Aplicar dados do SALIC</button></div></>}</div></Dialogo>;
+}
+
 export function Projeto() {
   const { id } = useParams(), { meta } = useRadar(), v = meta.vocabulario, editor = useEditor(), ir = useNavigate();
   const { dados: p, erro, recarregar } = useApi<Linha>(`/projetos/${id}`), desp = useApi<Linha[]>(`/despesas?projeto_id=${id}`);
   const [t, setT] = useState<{ tipo: string; l?: Linha } | null>(null);
   if (!p) return <Estado erro={erro} />;
   const d = desp.dados ?? [];
-  return <><Cabecalho voltar={{ para: "/projetos", rotulo: "Projetos" }} titulo={p.nome} sub={`${rot(v.mecanismos, p.mecanismo)}${p.pronac ? `, PRONAC ${p.pronac}` : ""}`} acoes={editor && <>{p.mecanismo === "rouanet" && <button className="botao" onClick={() => setT({ tipo: "salic" })}>Registrar conferência no SALIC</button>}<button className="botao secundario" onClick={() => setT({ tipo: "editar" })}>Editar</button><button className="botao secundario" onClick={() => setT({ tipo: "excluir" })}>Excluir</button></>} />
-    {p.salic_pendente && <div className="aviso">Os dados deste projeto foram informados pela equipe e ainda não foram conferidos no SALIC. O envio de propostas fica bloqueado até a conferência. <Externo href="https://salic.cultura.gov.br">Abrir o SALIC</Externo></div>}
+  return <><Cabecalho voltar={{ para: "/projetos", rotulo: "Projetos" }} titulo={p.nome} sub={`${rot(v.mecanismos, p.mecanismo)}${p.pronac ? `, PRONAC ${p.pronac}` : ""}`} acoes={editor && <>{p.mecanismo === "rouanet" && <>{p.pronac && <button className="botao" onClick={() => setT({ tipo: "consultar" })}>Consultar o SALIC</button>}<button className={p.pronac ? "botao secundario" : "botao"} onClick={() => setT({ tipo: "salic" })}>Registrar conferência</button></>}<button className="botao secundario" onClick={() => setT({ tipo: "editar" })}>Editar</button><button className="botao secundario" onClick={() => setT({ tipo: "excluir" })}>Excluir</button></>} />
+    {p.salic_pendente && <div className="aviso">A conferência deste projeto no SALIC ainda não foi concluída. O envio de propostas fica bloqueado até a conferência. <Externo href="https://salic.cultura.gov.br">Abrir o SALIC</Externo></div>}
     {p.captacao_encerrada && <div className="aviso aviso-info">A captação deste projeto está concluída. Ele não pode ser oferecido a novos patrocinadores, e suas despesas financiadas não podem ser pedidas em outro projeto.</div>}
     <div className="indicadores"><div><b>{reais(p.valor_aprovado) || "–"}</b><span>Aprovado</span></div><div><b>{reais(p.valor_captado) || "–"}</b><span>Captado</span></div><div><b>{p.saldo_captacao == null ? "–" : reais(p.saldo_captacao)}</b><span>Saldo a captar</span></div><div><b>{p.captacao_encerrada ? "–" : p.dias_captacao ?? "–"}</b><span>Dias para captar</span><small>{p.captacao_fim ? `até ${data(p.captacao_fim)}` : "Prazo não informado"}</small></div></div>
     {!p.captacao_encerrada && <p style={{ marginBottom: 20 }}><Link to={`/compatibilidade?projeto=${p.id}`}>Ver oportunidades compatíveis com este projeto</Link></p>}
     <section className="painel"><div className="painel-topo"><h2>Despesas</h2>{editor && <button className="botao secundario pequeno" onClick={() => setT({ tipo: "despesa" })}>Incluir despesa</button>}</div>{d.length ? <Tabela linhas={d} colunas={[{ titulo: "Descrição", valor: (x) => <>{x.descricao}{x.justificativa_distincao && <small>Distinta de despesa já financiada: {x.justificativa_distincao}</small>}</> }, { titulo: "Quantidade", num: true, valor: (x) => x.quantidade ?? "" }, { titulo: "Valor", num: true, valor: (x) => reais(x.valor) || <span className="ausente">Não informado</span> }, { titulo: "Situação", valor: (x) => <Selo valor={x.situacao}>{rot(v.situacoesDespesa, x.situacao)}</Selo> }, ...(editor ? [{ titulo: "Ações", valor: (x: Linha) => <><button className="link" onClick={() => setT({ tipo: "despesa", l: x })}>Editar</button>{" "}<button className="link" onClick={() => setT({ tipo: "excluir-despesa", l: x })}>Excluir</button></> }] : [])]} /> : <Estado vazio="Nenhuma despesa cadastrada. Cadastre as já financiadas para que o sistema impeça pedidos em duplicidade." />}</section>
+    {p.salic && <section className="painel"><h2>Situação no SALIC</h2><p>{p.salic.situacao} <small>(consulta de {dataHora(p.salic_consultado_em)})</small></p>{p.salic.captacoes.length ? <Tabela linhas={p.salic.captacoes} chave={(_, i) => i} colunas={[{ titulo: "Patrocinador", valor: (c) => c.patrocinador }, { titulo: "Data", valor: (c) => data(c.data) }, { titulo: "Valor", num: true, valor: (c) => reais(c.valor) }]} /> : <p>Nenhuma captação registrada de empresas.</p>}</section>}
     <Ficha entidade="projetos" l={p} /><section className="painel"><h2>Histórico</h2><Historico itens={p.auditoria} /></section>
     {t?.tipo === "editar" && <Formulario entidade="projetos" registro={p} fechar={() => setT(null)} aoSalvar={recarregar} />}
+    {t?.tipo === "consultar" && <ConferirSalic p={p} fechar={() => { setT(null); recarregar(); }} aoSalvar={recarregar} informarPrazo={() => setT({ tipo: "salic" })} />}
     {t?.tipo === "salic" && <Formulario entidade="projetos" registro={p} titulo="Conferência no SALIC" somente={["pronac", "situacao", "valor_aprovado", "valor_captado", "captacao_fim", "execucao_inicio", "execucao_fim", "salic_confirmado_em", "salic_observacao"]} fixos={{ salic_confirmado_em: meta.hoje }} fechar={() => setT(null)} aoSalvar={recarregar} />}
     {t?.tipo === "despesa" && <Formulario entidade="despesas" registro={t.l} fixos={{ projeto_id: p.id }} fechar={() => setT(null)} aoSalvar={desp.recarregar} />}
     {t?.tipo === "excluir-despesa" && <Confirmar titulo="Excluir despesa" texto={`“${t.l!.descricao}” será excluída.`} acao="Excluir" fechar={() => setT(null)} aoConfirmar={async () => { await api(`/despesas/${t.l!.id}`, { metodo: "DELETE" }); desp.recarregar(); }} />}

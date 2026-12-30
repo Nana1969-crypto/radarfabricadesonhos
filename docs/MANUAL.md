@@ -32,8 +32,8 @@ A situação do edital não é digitada. Para mudá-la, corrija as datas ou regi
 Em **Compatibilidade**, selecione o projeto. Abra “Critérios avaliados” para ver por que cada oportunidade é alta, média ou baixa. A aderência alta exige informação confirmada na fonte oficial.
 
 ### Preparar o projeto Violoncelos
-1. Abra **Projetos → Naipe de Violoncelos** e clique em **Registrar conferência no SALIC**.
-2. Informe PRONAC, valor aprovado e fim do prazo de captação. Sem isso o sistema não registra propostas.
+1. Abra **Projetos → Naipe de Violoncelos** e clique em **Consultar o SALIC**. O sistema compara o cadastro com o registro oficial; **Aplicar dados do SALIC** atualiza os valores. Depois, em **Registrar conferência**, informe o fim do prazo de captação, que está na portaria.
+2. Sem PRONAC, valor aprovado e fim do prazo de captação, o sistema não registra propostas.
 3. Complete objetivos, público e impacto social: entram nos relatórios e nas análises.
 
 Os seis violoncelos são a quantidade de instrumentos, não de alunos.
@@ -83,3 +83,7 @@ No Android (Chrome), menu **⋮ → Adicionar à tela inicial**. No iPhone (Safa
 - Não registre dados de crianças e adolescentes. O sistema não precisa deles.
 - Se alguém pedir a exclusão dos dados, exclua o contato: dados pessoais, comunicações e propostas são apagados. As cópias de segurança antigas são descartadas conforme as novas são feitas.
 - Nome, e-mail, telefone e conteúdo das comunicações não vão para o histórico de alterações nem para a IA.
+
+## Encontrar patrocinadores no SALIC
+
+Em **Empresas → Pesquisar no SALIC**, informe um termo que apareça no nome de projetos parecidos, como “orquestra jovem”, e a UF. O sistema mostra quais empresas patrocinaram esses projetos e quanto. **Incluir** cadastra a empresa com os apoios e as fontes. Isso comprova o patrocínio passado, não que a empresa esteja recebendo propostas: pesquise o contato antes de abordar.

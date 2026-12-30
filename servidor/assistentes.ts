@@ -13,7 +13,8 @@ export type Fundamento = {
 };
 export type RespostaNormativa = { modo: "ia" | "consulta"; suficiente: boolean; resposta: string; fundamentos: Fundamento[]; interpretacao: string | null; conflitos: string[]; avisos: string[] };
 
-export const COBERTURA_MINIMA = 0.55;
+/** Sem IA ninguém avalia o trecho antes de exibi-lo; por isso a exigência é maior. */
+export const COBERTURA_MINIMA = 0.55, COBERTURA_SEM_IA = 0.7;
 const natureza = (tipo: string): Fundamento["natureza"] => (["manual", "orientacao"].includes(tipo) ? "orientacao_administrativa" : "texto_legal");
 const fundamento = (r: Resultado, dispositivo: string, trecho: string): Fundamento => ({
   norma: r.norma, norma_id: r.norma_id, dispositivo, trecho, link: r.link, versao: r.versao, coletada_em: r.coletada_em, ultima_verificacao: r.ultima_verificacao, vigencia: r.vigencia, vigencia_verificada_em: r.vigencia_verificada_em, natureza: natureza(r.tipo),
@@ -62,7 +63,7 @@ export async function responderNorma(db: Banco, pergunta: string, usarIA = iaDis
   const filtro = mecs.length ? [...mecs, "geral"] : undefined;
   const achados = buscarTrechos(db, pergunta, { mecanismos: filtro, limite: 12 });
   const avisos: string[] = [];
-  const bons = achados.filter((r) => r.cobertura >= COBERTURA_MINIMA);
+  const bons = achados.filter((r) => r.cobertura >= (usarIA ? COBERTURA_MINIMA : COBERTURA_SEM_IA));
   const insuficiente = (extra: string[] = []): RespostaNormativa => ({ modo: usarIA ? "ia" : "consulta", suficiente: false, resposta: INSUFICIENTE, fundamentos: [], interpretacao: null, conflitos: [], avisos: [...avisos, ...extra] });
   if (!bons.length) return insuficiente();
 

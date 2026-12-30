@@ -20,6 +20,7 @@ import { decidirVersao, registrarVersao, verificarNorma } from "./norma/bibliote
 import { buscarDispositivos, buscarTrechos, detectarMecanismo } from "./norma/busca.ts";
 import { compararVersoes } from "./norma/comparar.ts";
 import { calendario, gerarRelatorio, paraExcel, paraPdf, relatorios } from "./relatorios.ts";
+import { aplicarSalic, conferirProjeto, pesquisarPatrocinadores } from "./salic.ts";
 import { vocabulario } from "./vocabulario.ts";
 
 declare module "fastify" { interface FastifyRequest { usuario: Usuario } }
@@ -127,6 +128,12 @@ export async function criarApp(db: Banco) {
     else db.prepare("UPDATE alertas SET lido = 1").run();
     return { ok: true };
   });
+
+  // ---- SALIC
+  const doSalic = async <T>(f: () => Promise<T>) => { try { return await f(); } catch (e: any) { throw e instanceof ErroRegra ? e : new ErroRegra(`Não foi possível consultar o SALIC. ${e.message}`, 502); } };
+  app.post("/api/salic/projetos/:id", { ...editor, ...caro }, async (req) => doSalic(() => conferirProjeto(db, inteiro((req.params as Linha).id))));
+  app.post("/api/salic/projetos/:id/aplicar", editor, async (req) => aplicarSalic(db, inteiro((req.params as Linha).id), req.usuario.nome));
+  app.get("/api/salic/patrocinadores", caro, async (req) => { const q = req.query as Linha; return doSalic(() => pesquisarPatrocinadores(String(q.q ?? ""), String(q.uf ?? "").toUpperCase())); });
 
   // ---- Biblioteca jurídica
   app.get("/api/biblioteca", async () => db.prepare(`SELECT n.*, v.numero versao, v.coletada_em, (SELECT count(*) FROM norma_versoes WHERE norma_id = n.id AND estado = 'pendente') pendentes,

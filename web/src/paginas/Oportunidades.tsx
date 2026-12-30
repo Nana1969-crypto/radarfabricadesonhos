@@ -1,7 +1,7 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, data, plano, reais, rot, useApi, useEditor, useRadar, type Linha } from "../api.ts";
-import { Busca, Cabecalho, Confirmar, Estado, Externo, Ficha, Filtro, Formulario, Historico, Selo, Tabela, Verificacao } from "../componentes.tsx";
+import { Busca, Cabecalho, Confirmar, Dialogo, Estado, Externo, Ficha, Filtro, Formulario, Historico, Selo, Tabela, Verificacao } from "../componentes.tsx";
 
 const contem = (l: Linha, q: string, ks: string[]) => !q || plano(ks.map((k) => l[k] ?? "").join(" ")).includes(plano(q));
 const nomes = (o: any[], xs: string[]) => xs.map((x) => rot(o, x)).join(", ");
@@ -55,18 +55,43 @@ export function Edital() {
   </>;
 }
 
+/** O SALIC usa a razão social: compara pelas palavras do nome cadastrado. */
+const mesmaEmpresa = (cadastro: string, razao: string) => { const r = new Set(plano(razao).split(/[^a-z0-9]+/)), c = plano(cadastro.replace(/\(.*?\)/g, "")).split(/[^a-z0-9]+/).filter((x) => x.length > 1); return c.length > 0 && c.every((x) => r.has(x)); };
+
+function PesquisaSalic({ fechar, existentes, aoIncluir }: { fechar: () => void; existentes: Linha[]; aoIncluir: () => void }) {
+  const { avisar } = useRadar(), [q, setQ] = useState("orquestra jovem"), [uf, setUf] = useState("RS"), [r, setR] = useState<Linha | null>(null), [erro, setErro] = useState(""), [ocupado, setOcupado] = useState(false), [feitos, setFeitos] = useState<string[]>([]);
+  const buscar = async (e: FormEvent) => { e.preventDefault(); setOcupado(true); setErro(""); setR(null); try { setR(await api(`/salic/patrocinadores?${new URLSearchParams({ q, uf })}`)); } catch (x: any) { setErro(x.message); } setOcupado(false); };
+  const incluir = async (p: Linha) => {
+    setOcupado(true); setErro("");
+    try {
+      const e = await api("/empresas", { corpo: { nome: p.nome, canal: "sem_canal", confianca: "nao_confirmado", mecanismos: ["rouanet"], areas: [], fonte_url: p.projetos[0].fonte, observacoes: "Incluída a partir de patrocínios registrados no SALIC. Falta pesquisar site, contato e forma de recebimento de propostas." } });
+      for (const x of p.projetos) await api("/apoios", { corpo: { empresa_id: e.id, projeto_apoiado: `${x.nome} (PRONAC ${x.pronac})`, ano: x.ano, mecanismo: "rouanet", descricao: `${reais(x.valor)} registrados no SALIC.`, fonte_url: x.fonte } });
+      setFeitos((l) => [...l, p.nome]); avisar("Empresa incluída com os apoios registrados no SALIC."); aoIncluir();
+    } catch (x: any) { setErro(x.message); }
+    setOcupado(false);
+  };
+  return <Dialogo titulo="Pesquisar patrocinadores no SALIC" fechar={fechar} largo><div className="dialogo-corpo">
+    <p>Encontra empresas que já patrocinaram, pela Lei Rouanet, projetos com o termo no nome. Ter patrocinado não significa que a empresa esteja recebendo propostas.</p>
+    <form className="filtros" onSubmit={buscar}><label className="filtro busca"><span>Termo no nome do projeto</span><input value={q} onChange={(e) => setQ(e.target.value)} minLength={4} maxLength={80} required /></label><label className="filtro"><span>UF</span><input value={uf} onChange={(e) => setUf(e.target.value.toUpperCase())} maxLength={2} size={4} /></label><button className="botao" disabled={ocupado}>{ocupado && !r ? "Pesquisando…" : "Pesquisar"}</button></form>
+    {erro && <p className="erro" role="alert">{erro}</p>}
+    {r && <><p>{r.encontrados ? `${r.encontrados} projeto(s) com captação; ${r.analisados} mais recente(s) analisado(s).${r.falhas ? ` ${r.falhas} não responderam.` : ""}` : "Nenhum projeto com captação encontrado."}</p>
+      {r.patrocinadores.length > 0 && <Tabela linhas={r.patrocinadores} chave={(p) => p.nome} colunas={[{ titulo: "Empresa", valor: (p) => p.nome }, { titulo: "Projetos patrocinados", valor: (p) => p.projetos.map((x: Linha) => <div key={x.pronac}><Externo href={x.fonte}>{x.nome}</Externo><small>{x.municipio}{x.ano ? `, ${x.ano}` : ""}, {reais(x.valor)}</small></div>) }, { titulo: "Total", num: true, valor: (p) => reais(p.total) }, { titulo: "Ação", valor: (p) => feitos.includes(p.nome) || existentes.some((e) => mesmaEmpresa(e.nome, p.nome)) ? "Já cadastrada" : <button className="link" disabled={ocupado} onClick={() => incluir(p)}>Incluir</button> }]} />}</>}</div>
+  </Dialogo>;
+}
+
 export function Empresas() {
   const { meta: { vocabulario: v } } = useRadar(), editor = useEditor(), ir = useNavigate();
-  const { dados, erro } = useApi<Linha[]>("/empresas");
+  const { dados, erro, recarregar } = useApi<Linha[]>("/empresas"), [salic, setSalic] = useState(false);
   const { f, mudar, limpar, ativo } = useFiltros(), [novo, setNovo] = useState(false);
   const l = (dados ?? []).filter((e) => contem(e, f("q"), ["nome", "setor", "localizacao", "historico"]) && (!f("canal") || e.canal === f("canal")) && (!f("mecanismo") || e.mecanismos.includes(f("mecanismo"))) && (!f("area") || e.areas.includes(f("area"))) && (!f("apoio") || (f("apoio") === "sim") === e.apoios_comprovados > 0));
   return <>
-    <Cabecalho titulo="Empresas e patrocinadores" sub="Constar da lista não significa que a empresa esteja recebendo propostas." acoes={editor && <button className="botao" onClick={() => setNovo(true)}>Incluir empresa</button>} />
+    <Cabecalho titulo="Empresas e patrocinadores" sub="Constar da lista não significa que a empresa esteja recebendo propostas." acoes={editor && <><button className="botao" onClick={() => setNovo(true)}>Incluir empresa</button><button className="botao secundario" onClick={() => setSalic(true)}>Pesquisar no SALIC</button></>} />
     <div className="filtros"><Busca valor={f("q")} mudar={mudar("q")} /><Filtro rotulo="Forma de recebimento" valor={f("canal")} mudar={mudar("canal")} opcoes={v.canais} /><Filtro rotulo="Mecanismo" valor={f("mecanismo")} mudar={mudar("mecanismo")} opcoes={v.mecanismos} /><Filtro rotulo="Área" valor={f("area")} mudar={mudar("area")} opcoes={v.areas} /><Filtro rotulo="Apoio documentado" valor={f("apoio")} mudar={mudar("apoio")} opcoes={[{ valor: "sim", rotulo: "Sim" }, { valor: "nao", rotulo: "Não" }]} />{ativo && <button className="link" onClick={limpar}>Limpar filtros</button>}</div>
     {!dados ? <Estado erro={erro} /> : !l.length ? <Estado vazio={ativo ? "Nenhuma empresa com esses filtros." : "Nenhuma empresa cadastrada."} /> : <Tabela linhas={l} colunas={[
       { titulo: "Empresa", valor: (e) => <><Link to={`/empresas/${e.id}`}>{e.nome}</Link><small>{[e.setor, e.localizacao].filter(Boolean).join(", ")}</small></> }, { titulo: "Forma de recebimento", valor: (e) => <Selo valor={e.canal}>{rot(v.canais, e.canal)}</Selo> },
       { titulo: "Mecanismos", valor: (e) => nomes(v.mecanismos, e.mecanismos) || <span className="ausente">Não informado</span> }, { titulo: "Apoios com fonte", num: true, valor: (e) => e.apoios_comprovados }, { titulo: "Verificação", valor: (e) => <Verificacao l={e} /> },
     ]} />}
+    {salic && <PesquisaSalic existentes={dados ?? []} aoIncluir={recarregar} fechar={() => setSalic(false)} />}
     {novo && <Formulario entidade="empresas" fechar={() => setNovo(false)} aoSalvar={(e) => ir(`/empresas/${e.id}`)} />}
   </>;
 }

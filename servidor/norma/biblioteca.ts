@@ -20,6 +20,7 @@ export async function registrarVersao(db: Banco, normaId: number, arq: { corpo: 
   if (!norma) throw new ErroRegra("Norma não encontrada.", 404);
   const texto = await arquivoParaTexto(arq.corpo, arq.mime);
   if (normalizar(texto).length < 400) throw new ErroRegra("O arquivo não tem texto legível suficiente. Se for um PDF digitalizado, use uma versão com texto pesquisável.");
+  if (/É necessário autenticar para visualizar|Conteúdo Restrito\n/.test(texto.slice(0, 3000))) throw new ErroRegra("O endereço leva a uma página que exige acesso, e não ao documento. Corrija o link oficial ou envie o arquivo.");
   // Índices e notícias não podem entrar na biblioteca como se fossem o texto da norma.
   if (["lei", "lei_complementar", "decreto", "instrucao_normativa", "portaria", "resolucao"].includes(norma.tipo) && !interpretarArticulado(texto).length)
     throw new ErroRegra("Não foi encontrado nenhum artigo neste documento. O endereço parece ser de um índice ou notícia, e não do texto da norma. Corrija o link oficial ou envie o arquivo.");
@@ -43,7 +44,7 @@ export async function registrarVersao(db: Banco, normaId: number, arq: { corpo: 
     if (atual) db.prepare("UPDATE norma_versoes SET estado = 'substituida', nota = 'Superada por coleta mais recente antes da validação.' WHERE norma_id = ? AND estado = 'pendente'").run(normaId);
     const id = Number(db.prepare(`INSERT INTO norma_versoes (norma_id, numero, estado, origem, arquivo, arquivo_nome, tipo_mime, hash_arquivo, hash_texto, texto, coletada_em, nota) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`)
       .run(normaId, numero, atual ? "pendente" : "atual", arq.origem, arquivo, arq.nome, pdf ? "application/pdf" : arq.mime, sha256(arq.corpo), hashTexto, texto, agora(), nota).lastInsertRowid);
-    indexar(db, id, texto);
+    indexar(db, id, texto, norma.tipo);
     registrar(db, usuario, atual ? "nova versão coletada" : "primeira versão coletada", "normas", normaId, norma.nome, null, { versao: numero, origem: arq.origem, dispositivos_modificados: mudancas.length });
     if (atual) alertar(db, { chave: `norma-${normaId}-v${numero}`, tipo: "norma", titulo: `Possível alteração: ${norma.apelido || norma.nome}`, mensagem: `${mudancas.length} dispositivo(s) com diferença. A versão atual continua em uso até a validação.`, link: `/biblioteca/${normaId}` });
     return id;
@@ -51,8 +52,9 @@ export async function registrarVersao(db: Banco, normaId: number, arq: { corpo: 
   return { situacao: atual ? "pendente" : "primeira", versaoId, mudancas: mudancas.length };
 }
 
-function indexar(db: Banco, versaoId: number, texto: string) {
-  const disp = interpretarArticulado(texto);
+function indexar(db: Banco, versaoId: number, texto: string, tipo: string) {
+  // Manuais transcrevem artigos de leis: citá-los como "art. 3º do Manual" atribuiria à norma errada.
+  const disp = ["manual", "orientacao"].includes(tipo) ? [] : interpretarArticulado(texto);
   const insD = db.prepare("INSERT INTO dispositivos (versao_id, ordem, tipo, artigo, paragrafo, inciso, alinea, estrutura, rotulo, texto) VALUES (?,?,?,?,?,?,?,?,?,?)");
   disp.forEach((d, i) => insD.run(versaoId, i, d.tipo, d.artigo, d.paragrafo, d.inciso, d.alinea, d.estrutura, d.rotulo, d.texto));
   const insT = db.prepare("INSERT INTO trechos (versao_id, ordem, artigo, rotulo, estrutura, texto, radicais) VALUES (?,?,?,?,?,?,?)");

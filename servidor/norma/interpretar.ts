@@ -66,7 +66,10 @@ function extrair(html: string, alvo: string | null): { texto: string; links: Lin
     },
   }, { decodeEntities: true });
   p.write(html); p.end();
-  const texto = saida.split("\n").map((l) => l.replace(/ +/g, " ").trim()).filter(Boolean).join("\n");
+  const linhas = saida.split("\n").map((l) => l.replace(/ +/g, " ").trim()).filter(Boolean);
+  // Rodapé do gov.br e do Diário Oficial: muda a toda hora e não faz parte do ato.
+  const fim = linhas.findIndex((l, i) => i > 5 && /^(Serviços recomendados para você|Este conteúdo não substitui o publicado)/.test(l));
+  const texto = (fim > 0 ? linhas.slice(0, fim) : linhas).join("\n");
   return { texto, links, tachados };
 }
 

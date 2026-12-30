@@ -11,6 +11,7 @@ web/ (React + Vite) ── /api ──► servidor/app.ts (Fastify)
                                  ├─ norma/                               biblioteca e busca
                                  ├─ assistentes.ts, ia.ts                assistentes e Claude API
                                  ├─ monitoramento.ts, rede.ts            rotinas e coleta
+                                 ├─ salic.ts                            leitura da API pública do SALIC
                                  └─ relatorios.ts                        PDF e Excel
                                         │
                               PASTA_DADOS/ radar.db, documentos/, backups/
@@ -52,6 +53,7 @@ Os cadastros são descritos em `servidor/entidades.ts`. A mesma descrição vali
 | Empresa que recebe projetos e apoio cadastrado exigem fonte | `crud.ts`, `entidades.ts` |
 | Despesa semelhante já financiada em outro projeto é bloqueada | `crud.ts` |
 | Projeto com captação concluída não pode ser oferecido | `crud.ts` |
+| Consulta ao SALIC nunca altera o cadastro sozinha; pessoas físicas são descartadas | `salic.ts` |
 | Proposta de projeto Rouanet exige conferência no SALIC, com PRONAC, valor e prazo | `crud.ts` |
 | Versão nova de norma só substitui a atual após validação | `norma/biblioteca.ts` |
 | Índice ou notícia não entra como texto de norma | `norma/biblioteca.ts` |
@@ -61,7 +63,7 @@ Os cadastros são descritos em `servidor/entidades.ts`. A mesma descrição vali
 1. **Coleta** por HTTPS ou arquivo (HTML, PDF, texto). Texto tachado, isto é, revogado no Planalto, é descartado.
 2. **Interpretação** em título, capítulo, artigo, parágrafo, inciso e alínea. O artigo longo é dividido em trechos sem perder a referência.
 3. **Busca híbrida local:** BM25 (FTS5 sobre radicais em português e termos equivalentes) combinado com vetores LSA, com ajuste pela proporção da pergunta coberta. Nenhum texto sai do servidor nesta etapa.
-4. **Resposta:** abaixo de 55% de cobertura, o assistente declara insuficiência e não chama a IA. Acima, a IA recebe só os trechos e devolve JSON estruturado; cada citação é conferida literalmente com o texto armazenado e descartada se não existir.
+4. **Resposta:** abaixo de 55% de cobertura (70% sem IA), o assistente declara insuficiência e não chama a IA. Acima, a IA recebe só os trechos e devolve JSON estruturado; cada citação é conferida literalmente com o texto armazenado e descartada se não existir.
 
 ## Segurança
 

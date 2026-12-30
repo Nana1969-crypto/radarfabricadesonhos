@@ -7,6 +7,7 @@ import { br, ErroRegra, listar } from "./crud.ts";
 import { alertar } from "./historico.ts";
 import { verificarNorma } from "./norma/biblioteca.ts";
 import { arquivoParaTexto, decodificarHtml, htmlParaTexto } from "./norma/interpretar.ts";
+import { conferirProjeto } from "./salic.ts";
 import { baixar, type Baixado } from "./rede.ts";
 import { normalizar, sha256 } from "./texto.ts";
 
@@ -119,6 +120,12 @@ export const rotinas: Record<string, { nome: string; dias: number; executar: (db
     const r = await emSerie(ids, (id) => verificarNorma(db, id));
     if (ids.length && !r.ok) throw new Error(`Nenhuma das ${ids.length} normas pôde ser consultada.`);
     return `${r.ok} norma(s) consultadas, ${r.falhas} com falha`;
+  } },
+  salic: { nome: "Conferir projetos no SALIC", dias: 1, executar: async (db) => {
+    const ids = (db.prepare("SELECT id FROM projetos WHERE mecanismo = 'rouanet' AND pronac IS NOT NULL AND situacao <> 'encerrado'").all() as Linha[]).map((x) => x.id);
+    const r = await emSerie(ids, (id) => conferirProjeto(db, id));
+    if (ids.length && !r.ok) throw new Error("O SALIC não respondeu.");
+    return `${r.ok} projeto(s) consultados, ${r.falhas} com falha`;
   } },
   backup: { nome: "Cópia de segurança", dias: 1, executar: fazerBackup },
   email: { nome: "Enviar alertas por e-mail", dias: 1, executar: enviarAlertas },

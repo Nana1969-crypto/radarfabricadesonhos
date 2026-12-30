@@ -101,7 +101,7 @@ test("rotina com falha espera antes de repetir", () => {
   db.prepare("INSERT INTO execucoes (rotina, inicio, ok) VALUES ('prazos', ?, 0)").run(new Date().toISOString());
   assert.ok(!rotinaDevida(db, "prazos"));
   assert.ok(rotinaDevida(db, "prazos", new Date(Date.now() + 4 * 3600e3)));
-  assert.equal(Object.keys(rotinas).length, 5);
+  assert.equal(Object.keys(rotinas).length, 6);
 });
 
 test("endereços internos são bloqueados", async () => {

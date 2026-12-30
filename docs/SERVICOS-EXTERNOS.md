@@ -9,7 +9,7 @@
 
 Não há serviço de análise, publicidade ou rastreamento. As fontes tipográficas são servidas pelo próprio sistema.
 
-O SALIC não é consultado automaticamente: a conferência é feita por uma pessoa e registrada no projeto.
+O SALIC é consultado pela API pública `https://api.salic.cultura.gov.br/api/v1`, sem chave nem senha. O sistema só lê: não envia nada ao SALIC. Ele compara os dados, avisa sobre mudanças e espera uma pessoa decidir se atualiza o cadastro. O prazo final de captação não vem na API e precisa ser conferido na portaria.
 
 ## Variáveis
 

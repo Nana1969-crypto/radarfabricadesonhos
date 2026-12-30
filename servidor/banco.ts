@@ -108,6 +108,7 @@ CREATE INDEX hist_ent ON historico(entidade, entidade_id);
 CREATE TABLE execucoes (id INTEGER PRIMARY KEY, rotina TEXT NOT NULL, inicio TEXT NOT NULL, fim TEXT, ok INTEGER, resumo TEXT);
 CREATE TABLE conversas (id INTEGER PRIMARY KEY, usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE, assistente TEXT NOT NULL, pergunta TEXT NOT NULL, resposta TEXT NOT NULL, em TEXT NOT NULL);
 `,
+  `ALTER TABLE projetos ADD COLUMN salic_retrato TEXT; ALTER TABLE projetos ADD COLUMN salic_consultado_em TEXT;`,
 ];
 
 export type Banco = Database.Database;

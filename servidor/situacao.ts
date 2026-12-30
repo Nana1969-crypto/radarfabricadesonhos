@@ -36,6 +36,7 @@ export function enriquecerProjeto(p: Linha, dia = hoje()): Linha {
     saldo_captacao: concluida ? 0 : completo ? Math.max(0, p.valor_aprovado - p.valor_captado) : null,
     captacao_encerrada: concluida,
     dias_captacao: p.captacao_fim ? diasEntre(dia, p.captacao_fim) : null,
+    salic: p.salic_retrato ? JSON.parse(p.salic_retrato) : null, salic_retrato: undefined,
     salic_pendente: p.mecanismo === "rouanet" && !p.salic_confirmado_em,
   };
 }

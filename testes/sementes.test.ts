@@ -17,7 +17,9 @@ test("carga inicial: idempotente, sem confirmação indevida e com projetos sepa
   for (const e of editais) if (e.situacao === "aberto") assert.equal(e.confianca, "confirmado_oficial");
   for (const e of empresas) assert.ok(e.fonte_url || e.canal === "sem_canal", e.nome);
   assert.equal(a.pronac, "2515700"); assert.ok(a.captacao_encerrada);
-  assert.equal(b.pronac, null); assert.equal(b.valor_aprovado, null); assert.ok(b.salic_pendente); assert.equal(b.valor_captado, 0);
+  assert.equal(b.pronac, "2617715"); assert.equal(b.saldo_captacao, 73991.2); assert.ok(!a.salic_pendente);
+  // O SALIC não informa o prazo de captação: propostas seguem bloqueadas até uma pessoa conferir.
+  assert.equal(b.captacao_fim, null); assert.ok(b.salic_pendente); assert.equal(b.valor_captado, 0);
   assert.throws(() => salvar(db, "t", "despesas", { projeto_id: b.id, descricao: "Violinos e atividades do projeto Violinos", situacao: "a_captar" }), /já foi financiada/);
 });
 

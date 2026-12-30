@@ -13,6 +13,11 @@ const equivalencias: string[][] = [
 const mapaEq = new Map<string, Set<string>>();
 for (const g of equivalencias) { const r = g.map(radical); for (const x of r) mapaEq.set(x, new Set([...(mapaEq.get(x) ?? []), ...r])); }
 
+/** Palavras de pergunta, que não dizem o assunto. */
+const genericas = new Set(["permitido", "permitida", "exigido", "exigida", "feito", "feita", "preciso", "posso"].map(radical));
+/** O texto legal vigente vem antes de orientação administrativa e de norma revogada ou minuta. */
+const precedencia = (l: Linha) => (l.vigencia === "revogada" || l.vigencia === "minuta" ? 0.5 : 1) * (["manual", "orientacao"].includes(l.tipo) ? 0.7 : 1);
+
 export type Referencia = { artigo?: string; paragrafo?: string; inciso?: string; numeroNorma?: string };
 
 /** Reconhece "art. 18, § 3º, II", "parágrafo único do artigo 5", "Lei 8.313", "IN 29/2026". */
@@ -50,7 +55,7 @@ export function buscarTrechos(db: Banco, q: string, f: FiltroBusca = {}): Result
   const ref = lerReferencia(q);
   const semRef = q.replace(/\bart(?:igo)?s?\.?\s*\d+\s*[º°ª]?(?:-[A-Z])?/gi, " ").replace(/(?:§|par[áa]grafo)\s*(?:\d+\s*[º°ª]?|[úu]nico)/gi, " ").replace(/\binciso\s+[IVXLCDM]+\b/gi, " ")
     .replace(/\b(?:lei(?: complementar)?|decreto|instru[çc][ãa]o normativa|in|portaria)\s*(?:minc|sedac)?\s*(?:n[º°o.]*\s*)?\d[\d./]*/gi, " ").replace(/\b(rouanet|pronac|lic\/rs)\b/gi, " ");
-  const termos = [...new Set(radicais(semRef))];
+  const todos = [...new Set(radicais(semRef))], assunto = todos.filter((t) => !genericas.has(t)), termos = assunto.length ? assunto : todos;
   const { idf, idfPadrao, semelhantes } = obterIndice(db);
   const pesos = termos.map((t) => ({ grupo: mapaEq.get(t) ?? new Set([t]), t, w: Math.max(...[...(mapaEq.get(t) ?? [t])].map((x) => (x === t ? idf.get(x) ?? 0 : 0)), 0) || idfPadrao }));
   const total = pesos.reduce((s, p) => s + p.w, 0) || 1;
@@ -85,7 +90,7 @@ export function buscarTrechos(db: Banco, q: string, f: FiltroBusca = {}): Result
     const cobertura = termos.length ? pesos.reduce((s, x) => s + (tem.has(x.t) ? x.w : [...x.grupo].some((g) => tem.has(g)) ? x.w * 0.8 : 0), 0) / total : 1;
     const { radicais: _r, numero: _n, ...resto } = l;
     // A cobertura desempata a favor de trechos que tratam de tudo o que foi perguntado.
-    return { ...resto, cobertura, pontos: p * (0.4 + cobertura) } as Resultado;
+    return { ...resto, cobertura, pontos: p * (0.4 + cobertura) * precedencia(l) } as Resultado;
   });
   // Quem cobre bem menos da pergunta que o melhor resultado só faz ruído.
   const melhor = Math.max(0, ...achados.map((a) => a.cobertura));
