@@ -28,6 +28,19 @@ export async function validarDestino(url: string): Promise<URL> {
   return u;
 }
 
+/** `status` é a resposta do site; `codigo`, a falha de conexão. */
+export class ErroRede extends Error {
+  status?: number; codigo?: string;
+  constructor(m: string, x: { status?: number; codigo?: string } = {}) { super(m); this.status = x.status; this.codigo = x.codigo; }
+}
+/** Só estes casos provam que o endereço não existe mais. Bloqueio, lentidão e erro interno não provam. */
+export const linkInexistente = (e: unknown) => e instanceof ErroRede && (e.status === 404 || e.status === 410 || e.codigo === "ENOTFOUND");
+const passageiro = (e: unknown) => e instanceof ErroRede && (e.status ? e.status === 429 || e.status >= 500 : e.codigo !== "ENOTFOUND");
+/** Repete uma vez quando a falha parece passageira. */
+export async function comNovaTentativa<T>(f: () => Promise<T>, espera = 2000): Promise<T> {
+  try { return await f(); } catch (e) { if (!passageiro(e)) throw e; await new Promise((r) => setTimeout(r, espera)); return f(); }
+}
+
 export type Baixado = { corpo: Buffer; mime: string; urlFinal: string };
 
 export async function baixar(url: string): Promise<Baixado> {
@@ -37,17 +50,19 @@ export async function baixar(url: string): Promise<Baixado> {
     let r: Response;
     try {
       r = await fetch(atual, {
-        redirect: "manual", signal: AbortSignal.timeout(45_000),
+        redirect: "manual", signal: AbortSignal.timeout(30_000),
         headers: { "user-agent": "Mozilla/5.0 (compatible; RadarCultural/1.0)", accept: "text/html,application/pdf,*/*;q=0.8", "accept-language": "pt-BR,pt;q=0.9" },
       });
     } catch (e: any) {
       const c = e?.cause?.code ?? e?.cause?.message ?? e?.name;
-      throw new Error(`Não foi possível acessar o endereço (${c}).`);
+      const motivo = c === "ENOTFOUND" ? "o endereço não foi encontrado" : /timeout/i.test(String(c)) ? "o site demorou demais para responder" : `a conexão foi recusada ou interrompida${c ? `, código ${c}` : ""}`;
+      throw new ErroRede(`Não foi possível acessar: ${motivo}.`, { codigo: String(c) });
     }
     if (r.status >= 300 && r.status < 400 && r.headers.get("location")) { atual = new URL(r.headers.get("location")!, atual).href; await r.body?.cancel(); continue; }
-    if (!r.ok) { await r.body?.cancel(); throw new Error(`A página respondeu com erro ${r.status}.`); }
+    if (!r.ok) { await r.body?.cancel(); throw new ErroRede(`A página respondeu com erro ${r.status}.`, { status: r.status }); }
     const partes: Uint8Array[] = []; let tam = 0;
-    for await (const p of r.body as any) { tam += p.length; if (tam > LIMITE) throw new Error("Arquivo maior que 40 MB."); partes.push(p); }
+    try { for await (const p of r.body as any) { tam += p.length; if (tam > LIMITE) throw new Error("Arquivo maior que 40 MB."); partes.push(p); } }
+    catch (e: any) { if (tam > LIMITE) throw e; throw new ErroRede(e?.name === "TimeoutError" ? "O site demorou demais para enviar o conteúdo." : "A transferência foi interrompida.", { codigo: String(e?.name) }); }
     return { corpo: Buffer.concat(partes), mime: r.headers.get("content-type") ?? "application/octet-stream", urlFinal: atual };
   }
   throw new Error("Redirecionamentos demais.");

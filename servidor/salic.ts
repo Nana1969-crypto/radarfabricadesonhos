@@ -1,6 +1,6 @@
 import { agora, hoje, type Banco, type Linha } from "./banco.ts";
 import { ErroRegra, salvar } from "./crud.ts";
-import { alertar } from "./historico.ts";
+import { novidade, registrarConsulta } from "./historico.ts";
 import { baixar } from "./rede.ts";
 
 /** Consulta aos dados públicos do SALIC (Lei Rouanet). Só leitura; não exige chave. */
@@ -50,14 +50,14 @@ function carregar(db: Banco, id: number): Linha {
 /** Consulta o SALIC, guarda o retrato e devolve a comparação. Não altera os dados cadastrados. */
 export async function conferirProjeto(db: Banco, id: number, obter: Obter = obterJson): Promise<{ salic: ProjetoSalic; comparacao: Comparacao[]; endereco: string }> {
   const p = carregar(db, id), endereco = enderecoProjeto(p.pronac);
-  const log = (ok: boolean, detalhe: string) => db.prepare("INSERT INTO consultas (alvo, alvo_id, url, em, ok, detalhe) VALUES ('salic',?,?,?,?,?)").run(id, endereco, agora(), ok ? 1 : 0, detalhe);
+  const log = (ok: boolean, detalhe: string) => registrarConsulta(db, "salic", id, endereco, ok, detalhe);
   let salic: ProjetoSalic;
   try { salic = await consultarProjeto(p.pronac, obter); } catch (e: any) { log(false, e.message); throw e; }
   const comparacao = comparados.map(([campo, rotulo]) => ({ campo, rotulo, radar: p[campo], salic: salic[campo], igual: salic[campo] == null || p[campo] === salic[campo] }));
   const antes = p.salic_retrato ? (JSON.parse(p.salic_retrato) as ProjetoSalic) : null;
   const mudou = antes ? [...comparados, ["situacao", "Situação"] as const].filter(([k]) => antes[k] !== salic[k]).map(([k, r]) => `${r}: ${antes[k] ?? "vazio"} → ${salic[k] ?? "vazio"}`) : [];
   db.prepare("UPDATE projetos SET salic_retrato = ?, salic_consultado_em = ? WHERE id = ?").run(JSON.stringify(salic), agora(), id);
-  if (mudou.length) alertar(db, { chave: `salic-${id}-${agora()}`, tipo: "verificacao", titulo: `Mudança no SALIC: ${p.nome}`, mensagem: mudou.join(". "), link: `/projetos/${id}` });
+  if (mudou.length) novidade(db, { chave: `salic-${id}-${agora()}`, categoria: "conferencia", titulo: `Mudança no SALIC: ${p.nome}`, detalhe: mudou.join(". "), fonte_url: endereco, link: `/projetos/${id}`, conferir: true, tipoAlerta: "verificacao" });
   log(true, mudou.length ? `Mudança: ${mudou.join(". ")}` : "Consultado");
   return { salic, comparacao, endereco };
 }
@@ -89,10 +89,11 @@ export async function pesquisarPatrocinadores(termo: string, uf: string, obter: 
   const ano = (p: Linha) => { const a = Number(p.ano_projeto); return a > 80 ? 1900 + a : 2000 + a; };
   const com = ((lista._embedded?.projetos ?? []) as Linha[]).filter((p) => p.valor_captado > 0).sort((a, b) => ano(b) - ano(a));
   const alvo = com.slice(0, limite), mapa = new Map<string, Patrocinador>();
-  let falhas = 0;
+  let falhas = 0, lidos = 0;
   const fila = [...alvo];
   await Promise.all([0, 1, 2, 3].map(async () => {
-    for (let p = fila.shift(); p; p = fila.shift()) {
+    // Se o SALIC parou de responder, não insiste projeto a projeto.
+    for (let p = fila.shift(); p && (falhas < 4 || falhas <= lidos); p = fila.shift()) {
       try {
         const d = await consultarProjeto(p.PRONAC, obter), soma = new Map<string, Captacao>();
         for (const c of d.captacoes) { const x = soma.get(c.patrocinador); soma.set(c.patrocinador, { ...c, valor: (x?.valor ?? 0) + c.valor, data: [x?.data, c.data].filter(Boolean).sort().at(-1) ?? null }); }
@@ -101,8 +102,9 @@ export async function pesquisarPatrocinadores(termo: string, uf: string, obter: 
           e.total += c.valor; e.projetos.push({ pronac: d.pronac, nome: d.nome, municipio: `${d.municipio}/${d.uf}`, ano: c.data ? Number(c.data.slice(0, 4)) : null, valor: c.valor, fonte: enderecoProjeto(d.pronac) });
           mapa.set(c.patrocinador, e);
         }
+        lidos++;
       } catch { falhas++; }
     }
   }));
-  return { analisados: alvo.length - falhas, encontrados: com.length, falhas, patrocinadores: [...mapa.values()].sort((a, b) => b.projetos.length - a.projetos.length || b.total - a.total) };
+  return { analisados: lidos, encontrados: com.length, falhas, patrocinadores: [...mapa.values()].sort((a, b) => b.projetos.length - a.projetos.length || b.total - a.total) };
 }

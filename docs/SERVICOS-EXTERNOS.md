@@ -27,6 +27,8 @@ O modelo está em [`.env.example`](../.env.example). O arquivo `.env` nunca deve
 | `MODELO_IA` | Modelo usado pelos assistentes |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USUARIO`, `SMTP_SENHA` 🔒 | Servidor de e-mail |
 | `EMAIL_REMETENTE`, `EMAIL_ALERTAS` | Remetente e destinatários dos alertas |
+| `URL_PUBLICA` | Endereço do sistema, para os links dos e-mails. O docker-compose preenche a partir de `DOMINIO` |
+| `PESQUISA_IA` | `false` impede a pesquisa na web com IA dentro da atualização de editais. Sem `ANTHROPIC_API_KEY` ela não ocorre |
 | `AGENDADOR` | `false` desliga as rotinas automáticas |
 | `BACKUPS_MANTIDOS` | Quantidade de cópias guardadas |
 

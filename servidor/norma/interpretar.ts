@@ -13,7 +13,8 @@ const blocos = new Set(["p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "h
 const mudos = new Set(["script", "style", "noscript", "head", "nav", "footer", "header", "svg", "button", "form", "iframe"]);
 const vazios = new Set(["br", "img", "hr", "input", "meta", "link", "area", "base", "col", "source", "wbr"]);
 
-export type Link = { href: string; texto: string };
+/** `titulo` é o último título ou linha antes do link: dá sentido a textos como "Veja aqui o edital". */
+export type Link = { href: string; texto: string; titulo: string };
 
 /**
  * Converte HTML em texto. Trechos tachados (<strike>, <s>, <del>) são redações revogadas mantidas
@@ -35,7 +36,7 @@ function extrair(html: string, alvo: string | null): { texto: string; links: Lin
   let saida = "", mudo = 0, tachados = 0;
   const pilha: { nome: string; mudo: boolean; alvo: boolean }[] = [];
   const links: Link[] = [];
-  let link: Link | null = null;
+  let link: Link | null = null, titulo = "", noTitulo = false;
   const p = new Parser({
     onopentag(nome, at) {
       if (nome === "br") { if (!mudo && dentro) saida += "\n"; return; }
@@ -48,13 +49,15 @@ function extrair(html: string, alvo: string | null): { texto: string; links: Lin
       pilha.push({ nome, mudo: m, alvo: eAlvo });
       if (m) mudo++;
       if (blocos.has(nome) && !mudo) saida += "\n";
-      if (nome === "a" && at.href && dentro) link = { href: at.href, texto: "" };
+      if (/^h[1-6]$/.test(nome) && !mudo && dentro) { titulo = ""; noTitulo = true; }
+      if (nome === "a" && at.href && dentro) link = { href: at.href, texto: "", titulo: noTitulo ? "" : titulo.trim() || (saida.slice(-600).split("\n").map((l) => l.trim()).filter(Boolean).at(-1) ?? "").slice(-160) };
     },
     ontext(t) {
       if (mudo || !dentro) return;
       const x = t.replace(/[\s\u00a0]+/g, " ");
       saida += x;
       if (link) link.texto += x;
+      if (noTitulo) titulo += x;
     },
     onclosetag(nome) {
       if (vazios.has(nome)) return;
@@ -62,6 +65,7 @@ function extrair(html: string, alvo: string | null): { texto: string; links: Lin
       if (i < 0) return;
       for (const e of pilha.splice(i)) { if (e.mudo) mudo--; if (e.alvo) dentro--; }
       if (blocos.has(nome) && !mudo) saida += "\n";
+      if (/^h[1-6]$/.test(nome)) noTitulo = false;
       if (nome === "a" && link) { link.texto = link.texto.trim(); links.push(link); link = null; }
     },
   }, { decodeEntities: true });

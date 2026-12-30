@@ -294,4 +294,6 @@ export const fontes: (Item & { empresa?: string; edital?: string })[] = [
   { nome: "Grupo Equatorial — Prosas", url: "https://grupoequatorial.prosas.com.br", tipo: "portal", empresa: "Grupo Equatorial (CEEE Equatorial)" },
   { nome: "Instituto Unimed/RS — Solicitação de patrocínio", url: "https://institutounimedrs.org.br/solicitacao-de-patrocinio-a-projetos/", tipo: "pagina", empresa: "Instituto Unimed/RS" },
   { nome: "Instituto Cultural Vale", url: "https://institutoculturalvale.org", tipo: "portal", empresa: "Instituto Cultural Vale" },
-].map((f) => ({ ...f, ativa: true }));
+  { nome: "SALIC — Patrocinadores de orquestras jovens no RS", url: "https://api.salic.cultura.gov.br/api/v1/projetos?nome=orquestra+jovem&UF=RS", tipo: "salic" },
+  { nome: "SALIC — Patrocinadores de formação musical no RS", url: "https://api.salic.cultura.gov.br/api/v1/projetos?nome=musical&UF=RS", tipo: "salic" },
+].map((f: Item) => ({ ...f, ativa: true, grupo: f.tipo === "salic" || (f.empresa && !f.edital) ? "patrocinadores" : String(f.nome).includes("normativas") ? "normas" : "editais" })) as never;

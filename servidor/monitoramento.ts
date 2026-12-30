@@ -4,40 +4,76 @@ import nodemailer from "nodemailer";
 import { agora, diasEntre, hoje, somarDias, type Banco, type Linha } from "./banco.ts";
 import { config, pastas } from "./config.ts";
 import { br, ErroRegra, listar } from "./crud.ts";
-import { alertar } from "./historico.ts";
-import { verificarNorma } from "./norma/biblioteca.ts";
-import { arquivoParaTexto, decodificarHtml, htmlParaTexto } from "./norma/interpretar.ts";
-import { conferirProjeto } from "./salic.ts";
+import { registrarAchado } from "./achados.ts";
+import { linhasRelevantes } from "./datas.ts";
+import { alertar, novidade, registrarConsulta } from "./historico.ts";
+import { arquivoParaTexto, decodificarHtml, htmlParaTexto, type Link } from "./norma/interpretar.ts";
+import { obterJson, pesquisarPatrocinadores } from "./salic.ts";
 import { baixar, type Baixado } from "./rede.ts";
 import { normalizar, sha256 } from "./texto.ts";
 
 const palavrasPadrao = ["edital", "editais", "chamada", "chamamento", "selecao", "patrocinio", "inscricoes", "projetos culturais"];
+const LIMITE_NOVIDADES = 15;
+/** "Veja aqui o edital" não diz de qual edital se trata: usa o título da seção. */
+const vago = /^(veja|leia|confira|acesse|clique|baixe|link|integra|errata|edital( completo)?$|aqui)/;
+const tituloDoLink = (l: Link) => (vago.test(normalizar(l.texto)) && l.titulo ? `${l.titulo}: ${l.texto}` : l.texto);
+type ObterPagina = (u: string) => Promise<Baixado>;
 
-export async function verificarFonte(db: Banco, id: number, obter: (u: string) => Promise<Baixado> = baixar): Promise<string> {
+export async function verificarFonte(db: Banco, id: number, obter: ObterPagina = baixar, obterSalic: (u: string) => Promise<unknown> = obterJson): Promise<string> {
   const f = db.prepare("SELECT * FROM fontes WHERE id = ?").get(id) as Linha | undefined;
   if (!f) throw new ErroRegra("Fonte não encontrada.", 404);
   const fim = (ok: boolean, detalhe: string) => {
-    db.prepare("INSERT INTO consultas (alvo, alvo_id, url, em, ok, detalhe) VALUES ('fonte',?,?,?,?,?)").run(id, f.url, agora(), ok ? 1 : 0, detalhe);
-    db.prepare("UPDATE fontes SET ultima_consulta = ?, ultimo_resultado = ? WHERE id = ?").run(agora(), ok ? detalhe : `Falha: ${detalhe}`, id);
+    registrarConsulta(db, "fonte", id, f.url, ok, detalhe);
+    db.prepare("UPDATE fontes SET ultima_consulta = ?, ultimo_resultado = ?, primeira_leitura = CASE WHEN ? THEN COALESCE(primeira_leitura, ?) ELSE primeira_leitura END WHERE id = ?").run(agora(), ok ? detalhe : `Falha: ${detalhe}`, ok ? 1 : 0, agora(), id);
+    // Uma falha isolada é comum; três seguidas indicam que o monitoramento desta fonte parou.
+    if (!ok) {
+      const seg = db.prepare("SELECT id, ok FROM consultas WHERE alvo = 'fonte' AND alvo_id = ? ORDER BY id DESC LIMIT 4").all(id) as Linha[];
+      if (seg.filter((x) => !x.ok).length === 3 && seg.slice(0, 3).every((x) => !x.ok)) novidade(db, { chave: `fonte-parada-${id}-${seg[2].id}`, categoria: "conferencia", titulo: `Fonte sem acesso: ${f.nome}`, detalhe: `Três consultas seguidas falharam. ${detalhe} Confira manualmente.`, fonte_url: f.url, link: "/monitoramento", conferir: true, tipoAlerta: "verificacao" });
+    }
     return detalhe;
   };
+  const anunciar = (novos: { id: number; titulo: string; url: string; detalhe?: string }[], categoria: "oportunidade" | "norma" | "empresa") => {
+    for (const x of novos.slice(0, LIMITE_NOVIDADES)) novidade(db, { chave: `achado-${x.id}`, categoria, titulo: x.titulo, detalhe: x.detalhe ?? `Link novo em ${f.nome}. Confira se interessa.`, fonte_url: x.url, link: "/monitoramento", conferir: true, tipoAlerta: false });
+    if (novos.length > LIMITE_NOVIDADES) novidade(db, { chave: `achados-${id}-${novos[0].id}`, categoria, titulo: `Mais ${novos.length - LIMITE_NOVIDADES} item(ns) em ${f.nome}`, detalhe: "Todos estão na triagem.", fonte_url: f.url, link: "/monitoramento", conferir: true, tipoAlerta: false });
+    if (novos.length) alertar(db, { chave: `fonte-${id}-${novos[0].id}`, tipo: { oportunidade: "novo_edital", norma: "norma", empresa: "empresa" }[categoria], titulo: `${novos.length} ${{ oportunidade: "link(s) novo(s)", norma: "ato(s) novo(s)", empresa: "empresa(s) nova(s)" }[categoria]} em ${f.nome}`, mensagem: novos.slice(0, 3).map((x) => x.titulo).join("; "), link: "/monitoramento" });
+  };
   try {
+    if (f.tipo === "salic") {
+      const q = new URL(f.url).searchParams, r = await pesquisarPatrocinadores(q.get("nome") ?? "", (q.get("UF") ?? "").toUpperCase(), obterSalic, 12);
+      if (r.falhas && !r.analisados) return fim(false, "O SALIC não respondeu às consultas de projetos.");
+      const novos = [];
+      for (const p of r.patrocinadores) {
+        const url = `${p.projetos[0].fonte}#${encodeURIComponent(normalizar(p.nome).replace(/ /g, "-"))}`, resumo = p.projetos.map((x) => `${x.nome}: R$ ${x.valor.toLocaleString("pt-BR")}`).join("; ");
+        const a = registrarAchado(db, { tipo: "empresa", titulo: p.nome, url, origem: f.nome, resumo, dados: p });
+        if (a) novos.push({ id: a, titulo: p.nome, url, detalhe: `Patrocínio registrado no SALIC. ${resumo}. Isso não significa que receba propostas.` });
+      }
+      anunciar(novos, "empresa");
+      return fim(true, `${r.analisados} projeto(s) analisado(s), ${novos.length} empresa(s) nova(s)`);
+    }
     const b = await obter(f.url);
     if (f.tipo === "portal") {
       const { links } = htmlParaTexto(decodificarHtml(b.corpo, b.mime));
       const chaves = (f.palavras_chave ? String(f.palavras_chave).split(",") : palavrasPadrao).map((x) => normalizar(x)).filter(Boolean);
-      let novos = 0, vistos = 0;
+      const norma = f.grupo === "normas", novos = [];
+      let vistos = 0, antigos = 0;
       for (const l of links) {
         const t = normalizar(l.texto);
         if (l.texto.length < 12 || !chaves.some((k) => t.includes(k))) continue;
         let u: URL; try { u = new URL(l.href, b.urlFinal); } catch { continue; }
         if (!u.protocol.startsWith("http")) continue;
         u.hash = ""; vistos++;
-        novos += db.prepare("INSERT OR IGNORE INTO achados (titulo, url, origem, criado_em) VALUES (?,?,?,?)").run(l.texto.slice(0, 300), u.href, f.nome, agora()).changes;
+        // Na primeira leitura de um índice de normas, os atos listados são o acervo existente, não novidade.
+        const titulo = tituloDoLink(l), anos = titulo.match(/\b20\d{2}\b/g);
+        // Editais que só citam anos passados ficam registrados, mas não são anunciados como oportunidade.
+        const antigo = !norma && Boolean(anos) && Math.max(...anos!.map(Number)) < Number(hoje().slice(0, 4));
+        const a = registrarAchado(db, { tipo: norma ? "norma" : "edital", titulo, url: u.href, origem: f.nome, base: antigo || (norma && !f.primeira_leitura) });
+        if (a && antigo) antigos++;
+        else if (a) novos.push({ id: a, titulo, url: u.href });
       }
-      if (novos) alertar(db, { chave: `fonte-${id}-${agora()}`, tipo: "novo_edital", titulo: `${novos} link(s) novo(s) em ${f.nome}`, mensagem: "Confira na triagem se são oportunidades de interesse.", link: "/monitoramento" });
       if (!vistos) return fim(false, "A página abriu, mas nenhum link corresponde às palavras-chave. O portal pode montar a lista por JavaScript.");
-      return fim(true, novos ? `${novos} link(s) novo(s) para triagem` : "Sem novidades");
+      if (norma && !f.primeira_leitura) return fim(true, `Primeira leitura: ${novos.length} ato(s) já publicados registrados como base`);
+      anunciar(novos, norma ? "norma" : "oportunidade");
+      return fim(true, `${novos.length ? `${novos.length} link(s) novo(s) para triagem` : "Sem novidades"}${antigos ? `; ${antigos} de anos anteriores, fora da triagem` : ""}`);
     }
     const texto = await arquivoParaTexto(b.corpo, b.mime);
     if (normalizar(texto).length < 80) return fim(false, "A página não tem texto legível (pode depender de JavaScript).");
@@ -45,9 +81,9 @@ export async function verificarFonte(db: Banco, id: number, obter: (u: string) =
     if (f.hash === h) return fim(true, "Sem alteração");
     db.prepare("UPDATE fontes SET hash = ?, texto = ? WHERE id = ?").run(h, texto, id);
     if (!f.hash) return fim(true, "Primeira leitura registrada");
-    const antes = new Set(String(f.texto).split("\n").map(normalizar));
-    const novas = texto.split("\n").filter((l) => l.length > 15 && !antes.has(normalizar(l))).slice(0, 4).join(" … ").slice(0, 500);
-    alertar(db, { chave: `fonte-${id}-${h}`, tipo: "regulamento", titulo: `Página alterada: ${f.nome}`, mensagem: novas || "O conteúdo mudou.", link: f.edital_id ? `/editais/${f.edital_id}` : f.empresa_id ? `/empresas/${f.empresa_id}` : "/monitoramento" });
+    const novas = linhasRelevantes(String(f.texto), texto).join(" … ").slice(0, 500);
+    if (!novas) return fim(true, "Mudança sem relação com inscrições ou patrocínio");
+    novidade(db, { chave: `fonte-${id}-${h}`, categoria: "conferencia", titulo: `Página alterada: ${f.nome}`, detalhe: novas, fonte_url: f.url, link: f.edital_id ? `/editais/${f.edital_id}` : f.empresa_id ? `/empresas/${f.empresa_id}` : "/monitoramento", conferir: true, tipoAlerta: "regulamento" });
     return fim(true, "Alteração detectada");
   } catch (e: any) { fim(false, e.message); throw e; }
 }
@@ -64,6 +100,14 @@ export function verificarPrazos(db: Banco, dia = hoje()): string {
     }
     if (e.data_encerramento && e.data_encerramento < dia && diasEntre(e.data_encerramento, dia) <= 3) a({ chave: `encerrou-${e.id}-${e.data_encerramento}`, tipo: "encerramento", titulo: `Inscrições encerradas: ${e.nome}`, mensagem: `Encerrou em ${br(e.data_encerramento)}.`, link });
     if (e.data_abertura && e.data_abertura <= dia && diasEntre(e.data_abertura, dia) <= 3) a({ chave: `abriu-${e.id}-${e.data_abertura}`, tipo: "novo_edital", titulo: `Abertura prevista chegou: ${e.nome}`, mensagem: "Confirme na página oficial se as inscrições abriram.", link });
+    // Transições desde a última atualização. Na primeira vez só se registra a situação de partida.
+    if (e.situacao_vista !== e.situacao) {
+      const n = { fonte_url: e.link_oficial ?? e.regulamento ?? e.fonte_url, link, tipoAlerta: false as const }, k = `${e.id}-${e.situacao}-${dia}`;
+      if (e.situacao_vista && ["aberto", "continuo"].includes(e.situacao)) novidade(db, { ...n, chave: `abriu-${k}`, categoria: "abertura", titulo: e.nome, detalhe: e.data_encerramento ? `Inscrições até ${br(e.data_encerramento)}.` : "Fluxo contínuo." });
+      if (e.situacao_vista && e.situacao === "encerrado") novidade(db, { ...n, chave: `encerrou-${k}`, categoria: "encerramento", titulo: e.nome, detalhe: `Encerrou em ${br(e.data_encerramento)}.` });
+      if (e.situacao_vista === "futuro" && e.situacao === "a_confirmar") novidade(db, { ...n, chave: `confirmar-${k}`, categoria: "conferencia", titulo: `Abertura prevista chegou: ${e.nome}`, detalhe: "Confirme na página oficial se as inscrições abriram.", conferir: true });
+      db.prepare("UPDATE editais SET situacao_vista = ? WHERE id = ?").run(e.situacao, e.id);
+    }
     if (e.verificacao_vencida && ["aberto", "continuo", "a_confirmar", "futuro"].includes(e.situacao)) a({ chave: `reverificar-${e.id}-${e.ultima_verificacao}`, tipo: "verificacao", titulo: `Informação sem verificação recente: ${e.nome}`, mensagem: `Última verificação: ${br(e.ultima_verificacao)}.`, link });
   }
   for (const c of listar(db, "relacionamentos"))
@@ -78,12 +122,6 @@ export function verificarPrazos(db: Banco, dia = hoje()): string {
     a({ chave: `evento-${ev.id}-${ev.data}`, tipo: "agenda", titulo: `${br(ev.data)}: ${ev.titulo}`, mensagem: ev.estimativa ? "Data estimada, sem confirmação oficial." : "Data registrada no calendário.", link: "/calendario" });
   return `${n} alerta(s) novo(s)`;
 }
-
-const emSerie = async (ids: number[], f: (id: number) => Promise<unknown>) => {
-  let ok = 0, falhas = 0;
-  for (const id of ids) { try { await f(id); ok++; } catch { falhas++; } }
-  return { ok, falhas };
-};
 
 export async function fazerBackup(db: Banco): Promise<string> {
   const nome = agora().replace(/[:.]/g, "-");
@@ -102,66 +140,7 @@ export async function enviarAlertas(db: Banco): Promise<string> {
   if (!l.length) return "Nenhum alerta novo";
   const s = config.smtp;
   await nodemailer.createTransport({ host: s.host, port: s.port, secure: s.port === 465, auth: s.usuario ? { user: s.usuario, pass: s.senha } : undefined })
-    .sendMail({ from: s.remetente, to: s.destinatarios, subject: `Radar Fábrica de Sonhos: ${l.length} alerta(s)`, text: l.map((x) => `• ${x.titulo}\n  ${x.mensagem}`).join("\n\n") });
+    .sendMail({ from: s.remetente, to: s.destinatarios, subject: `Radar Fábrica de Sonhos: ${l.length} alerta(s)`, text: l.map((x) => `• ${x.titulo}\n  ${x.mensagem}${config.urlPublica && x.link ? `\n  ${config.urlPublica}${x.link}` : ""}`).join("\n\n") });
   db.prepare(`UPDATE alertas SET enviado_email = 1 WHERE id IN (${l.map(() => "?").join(",")})`).run(...l.map((x) => x.id));
   return `${l.length} alerta(s) enviados`;
-}
-
-export const rotinas: Record<string, { nome: string; dias: number; executar: (db: Banco) => Promise<string> }> = {
-  prazos: { nome: "Verificar prazos e acompanhamentos", dias: 1, executar: async (db) => verificarPrazos(db) },
-  fontes: { nome: "Consultar páginas e portais monitorados", dias: 1, executar: async (db) => {
-    const ids = (db.prepare("SELECT id FROM fontes WHERE ativa = 1").all() as Linha[]).map((x) => x.id);
-    const r = await emSerie(ids, (id) => verificarFonte(db, id));
-    if (ids.length && !r.ok) throw new Error(`Nenhuma das ${ids.length} fontes pôde ser consultada.`);
-    return `${r.ok} fonte(s) consultadas, ${r.falhas} com falha`;
-  } },
-  normas: { nome: "Verificar alterações nas normas", dias: 7, executar: async (db) => {
-    const ids = (db.prepare("SELECT id FROM normas WHERE vigencia <> 'revogada'").all() as Linha[]).map((x) => x.id);
-    const r = await emSerie(ids, (id) => verificarNorma(db, id));
-    if (ids.length && !r.ok) throw new Error(`Nenhuma das ${ids.length} normas pôde ser consultada.`);
-    return `${r.ok} norma(s) consultadas, ${r.falhas} com falha`;
-  } },
-  salic: { nome: "Conferir projetos no SALIC", dias: 1, executar: async (db) => {
-    const ids = (db.prepare("SELECT id FROM projetos WHERE mecanismo = 'rouanet' AND pronac IS NOT NULL AND situacao <> 'encerrado'").all() as Linha[]).map((x) => x.id);
-    const r = await emSerie(ids, (id) => conferirProjeto(db, id));
-    if (ids.length && !r.ok) throw new Error("O SALIC não respondeu.");
-    return `${r.ok} projeto(s) consultados, ${r.falhas} com falha`;
-  } },
-  backup: { nome: "Cópia de segurança", dias: 1, executar: fazerBackup },
-  email: { nome: "Enviar alertas por e-mail", dias: 1, executar: enviarAlertas },
-};
-
-const emAndamento = new Set<string>();
-export async function executarRotina(db: Banco, chave: string): Promise<{ ok: boolean; resumo: string }> {
-  const r = rotinas[chave];
-  if (!r) throw new ErroRegra("Rotina desconhecida.", 404);
-  if (emAndamento.has(chave)) throw new ErroRegra("Esta rotina já está em andamento.", 409);
-  emAndamento.add(chave);
-  const id = db.prepare("INSERT INTO execucoes (rotina, inicio) VALUES (?, ?)").run(chave, agora()).lastInsertRowid;
-  let ok = true, resumo: string;
-  try { resumo = await r.executar(db); } catch (e: any) { ok = false; resumo = e.message; }
-  finally { emAndamento.delete(chave); }
-  db.prepare("UPDATE execucoes SET fim = ?, ok = ?, resumo = ? WHERE id = ?").run(agora(), ok ? 1 : 0, resumo, id);
-  return { ok, resumo };
-}
-
-/** Rotina devida: nunca deu certo, ou o último sucesso tem N dias. Após falha, espera 3 horas. */
-export function rotinaDevida(db: Banco, chave: string, t = new Date()): boolean {
-  const u = db.prepare("SELECT inicio FROM execucoes WHERE rotina = ? AND ok = 1 ORDER BY id DESC LIMIT 1").get(chave) as Linha | undefined;
-  const f = db.prepare("SELECT inicio FROM execucoes WHERE rotina = ? AND ok = 0 ORDER BY id DESC LIMIT 1").get(chave) as Linha | undefined;
-  if (f && t.getTime() - Date.parse(f.inicio) < 3 * 3_600_000) return false;
-  return !u || diasEntre(hoje(new Date(u.inicio)), hoje(t)) >= rotinas[chave].dias;
-}
-
-export function iniciarAgendador(db: Banco) {
-  let rodando = false;
-  const tick = async () => {
-    if (rodando) return;
-    rodando = true;
-    try { for (const k of Object.keys(rotinas)) if (rotinaDevida(db, k) && !emAndamento.has(k)) await executarRotina(db, k); }
-    catch (e) { console.error("Agendador:", e); }
-    finally { rodando = false; }
-  };
-  setTimeout(tick, 15_000).unref();
-  return setInterval(tick, 10 * 60_000).unref();
 }

@@ -109,6 +109,35 @@ CREATE TABLE execucoes (id INTEGER PRIMARY KEY, rotina TEXT NOT NULL, inicio TEX
 CREATE TABLE conversas (id INTEGER PRIMARY KEY, usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE, assistente TEXT NOT NULL, pergunta TEXT NOT NULL, resposta TEXT NOT NULL, em TEXT NOT NULL);
 `,
   `ALTER TABLE projetos ADD COLUMN salic_retrato TEXT; ALTER TABLE projetos ADD COLUMN salic_consultado_em TEXT;`,
+  `
+CREATE TABLE atualizacoes (
+  id INTEGER PRIMARY KEY, tipo TEXT NOT NULL, gatilho TEXT NOT NULL, usuario TEXT NOT NULL, inicio TEXT NOT NULL, fim TEXT, pulso TEXT NOT NULL,
+  estado TEXT NOT NULL DEFAULT 'andamento' CHECK (estado IN ('andamento','concluida','parcial','falhou','interrompida')), etapa TEXT, total INTEGER NOT NULL DEFAULT 0, feitos INTEGER NOT NULL DEFAULT 0, erro TEXT
+);
+CREATE UNIQUE INDEX uma_atualizacao ON atualizacoes(estado) WHERE estado = 'andamento';
+CREATE TABLE novidades (
+  id INTEGER PRIMARY KEY, chave TEXT NOT NULL UNIQUE, atualizacao_id INTEGER REFERENCES atualizacoes(id) ON DELETE SET NULL, categoria TEXT NOT NULL, titulo TEXT NOT NULL, detalhe TEXT,
+  fonte_url TEXT, link TEXT, conferir INTEGER NOT NULL DEFAULT 0, sugestao TEXT, conferida_em TEXT, conferida_por TEXT, em TEXT NOT NULL
+);
+CREATE INDEX nov_atual ON novidades(atualizacao_id);
+CREATE TABLE paginas (url TEXT PRIMARY KEY, estado TEXT NOT NULL, hash TEXT, texto TEXT, canais TEXT, verificada_em TEXT NOT NULL, detalhe TEXT);
+CREATE TABLE agenda (chave TEXT PRIMARY KEY, dias INTEGER NOT NULL, hora INTEGER NOT NULL, ativa INTEGER NOT NULL DEFAULT 1);
+INSERT INTO agenda (chave, dias, hora) VALUES ('editais', 1, 6), ('patrocinadores', 7, 6), ('normas', 7, 6), ('backup', 1, 3), ('email', 1, 7);
+ALTER TABLE consultas ADD COLUMN atualizacao_id INTEGER;
+CREATE INDEX cons_atual ON consultas(atualizacao_id);
+CREATE INDEX cons_alvo ON consultas(alvo, alvo_id);
+ALTER TABLE fontes ADD COLUMN grupo TEXT NOT NULL DEFAULT 'editais';
+ALTER TABLE fontes ADD COLUMN primeira_leitura TEXT;
+UPDATE fontes SET grupo = 'patrocinadores' WHERE empresa_id IS NOT NULL AND edital_id IS NULL;
+UPDATE fontes SET grupo = 'normas' WHERE url LIKE '%normativ%';
+UPDATE fontes SET primeira_leitura = ultima_consulta WHERE nome IN (SELECT origem FROM achados);
+ALTER TABLE achados ADD COLUMN tipo TEXT NOT NULL DEFAULT 'edital';
+ALTER TABLE achados ADD COLUMN chave TEXT;
+ALTER TABLE achados ADD COLUMN dados TEXT;
+ALTER TABLE achados ADD COLUMN semelhante TEXT;
+CREATE INDEX ach_chave ON achados(chave);
+ALTER TABLE editais ADD COLUMN situacao_vista TEXT;
+`,
 ];
 
 export type Banco = Database.Database;

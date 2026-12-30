@@ -8,6 +8,7 @@ services:
       PORT: "3000"
       HOST: 0.0.0.0
       ATRAS_DE_PROXY: "true"
+      URL_PUBLICA: https://${DOMINIO}
     volumes:
       - radar_dados:/dados
   # Endereço público com HTTPS automático. Defina DOMINIO no arquivo .env.

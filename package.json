@@ -15,9 +15,10 @@
     "criar-admin": "node --env-file-if-exists=.env servidor/cli/criar-admin.ts",
     "semear": "node --env-file-if-exists=.env servidor/cli/semear.ts",
     "coletar-normas": "node --env-file-if-exists=.env servidor/cli/coletar-normas.ts",
+    "atualizar": "node --env-file-if-exists=.env servidor/cli/atualizar.ts",
     "backup": "node --env-file-if-exists=.env servidor/cli/backup.ts",
     "tipos": "tsc --noEmit",
-    "test": "node --test testes/*.test.ts"
+    "test": "node --test --test-timeout=60000 testes/*.test.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",

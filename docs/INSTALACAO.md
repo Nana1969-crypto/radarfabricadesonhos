@@ -39,7 +39,7 @@ Siga o [README](../README.md). Sem `NODE_ENV=production`, o sistema só atende o
 ## Depois de instalar
 
 1. Em **Administração**, crie um usuário para cada pessoa. Não compartilhe senhas.
-2. Em **Monitoramento**, execute “Consultar páginas e portais monitorados” e “Verificar alterações nas normas”.
+2. Em **Monitoramento**, confira a **Agenda automática**. A primeira atualização começa sozinha segundos após a instalação; para acompanhar, veja o **Painel**.
 3. Em **Biblioteca jurídica**, confira quais normas ficaram sem texto e envie o arquivo oficial das que faltarem.
 4. Em **Projetos**, clique em **Consultar o SALIC** nos dois projetos e registre o prazo de captação do Violoncelos.
 5. Configure uma cópia dos backups para fora do servidor ([como fazer](ATUALIZACAO.md)).

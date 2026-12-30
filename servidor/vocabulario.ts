@@ -100,7 +100,14 @@ export const vocabulario = {
   mecanismosNorma: o({
     rouanet: "Lei Rouanet (federal)", lic_rs: "LIC/RS (estadual)", municipal_poa: "Porto Alegre (municipal)", geral: "Norma geral",
   }),
-  tiposFonte: o({ pagina: "Página única (detecta mudança)", portal: "Portal de editais (detecta novos links)" }),
+  tiposFonte: o({ pagina: "Página única (detecta mudança)", portal: "Portal (detecta novos links)", salic: "Pesquisa de patrocinadores no SALIC" }),
+  gruposFonte: o({ editais: "Editais e chamadas", patrocinadores: "Empresas e patrocínio", normas: "Legislação e normas" }),
+  tiposAtualizacao: o({ completa: "Atualização completa", editais: "Editais, chamadas e prazos", patrocinadores: "Empresas e programas de patrocínio", normas: "Legislação, normas e regulamentos" }),
+  estadosAtualizacao: o({ andamento: "Em andamento", concluida: "Concluída", parcial: "Concluída com falhas", falhou: "Falhou", interrompida: "Interrompida" }),
+  categoriasNovidade: o({
+    oportunidade: "Novas oportunidades", abertura: "Inscrições abertas", encerramento: "Inscrições encerradas", prazo: "Mudanças de prazo", empresa: "Novas empresas", canal: "Novos canais de submissão",
+    norma: "Alterações legislativas", conferencia: "Precisa de conferência",
+  }),
   papeis: o({ admin: "Administração", editor: "Edição", leitor: "Consulta" }),
 } as const;
 

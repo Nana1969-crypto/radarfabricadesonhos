@@ -2,7 +2,7 @@ import { agora, hoje, type Banco, type Linha } from "./banco.ts";
 import { entidades, type Entidade } from "./entidades.ts";
 import { alertar, registrar } from "./historico.ts";
 import { enriquecerEdital, enriquecerProjeto, verificacaoVencida } from "./situacao.ts";
-import { semelhanca } from "./texto.ts";
+import { normalizar, semelhanca } from "./texto.ts";
 
 export class ErroRegra extends Error {
   status: number;
@@ -56,6 +56,15 @@ function regras(db: Banco, nome: string, l: Linha, antes: Linha | null) {
   if (nome === "editais") {
     if (l.data_abertura && l.data_encerramento && l.data_encerramento < l.data_abertura) throw new ErroRegra("O encerramento não pode ser anterior à abertura.", 422, "data_encerramento");
     if (!l.link_oficial && !l.fonte_url && !l.regulamento) throw new ErroRegra("Informe ao menos um endereço: link oficial, regulamento ou fonte da informação.", 422, "link_oficial");
+  }
+  // Duplicatas: a mesma grafia sem acento, pontuação ou sigla societária.
+  if (nome === "editais" && !antes) {
+    const igual = (db.prepare("SELECT nome, instituicao FROM editais").all() as Linha[]).find((e) => normalizar(e.nome) === normalizar(l.nome) && normalizar(e.instituicao) === normalizar(l.instituicao));
+    if (igual) throw new ErroRegra(`Este edital já está cadastrado: “${igual.nome}”.`, 409, "nome");
+  }
+  if (nome === "empresas" && !antes) {
+    const limpo = (s: string) => normalizar(s).replace(/ (s a|sa|ltda|eireli)$/, ""), igual = (db.prepare("SELECT nome FROM empresas").all() as Linha[]).find((e) => limpo(e.nome) === limpo(l.nome));
+    if (igual) throw new ErroRegra(`Esta empresa já está cadastrada: “${igual.nome}”.`, 409, "nome");
   }
   if (nome === "empresas" && ["edital_aberto", "selecao_periodica", "cadastro_continuo"].includes(l.canal) && !l.fonte_url && !l.canal_inscricao && !l.regulamento)
     throw new ErroRegra("Para afirmar que a empresa recebe projetos, informe a fonte que comprova.", 422, "fonte_url");

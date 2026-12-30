@@ -4,13 +4,14 @@ import { novoBanco } from "./apoio.ts";
 import { hoje, somarDias, type Linha } from "../servidor/banco.ts";
 import { analisar } from "../servidor/compatibilidade.ts";
 import { enriquecer, excluir, listar, salvar } from "../servidor/crud.ts";
-import { rotinaDevida, rotinas, verificarFonte, verificarPrazos } from "../servidor/monitoramento.ts";
+import { verificarFonte, verificarPrazos } from "../servidor/monitoramento.ts";
 import { validarDestino } from "../servidor/rede.ts";
 import { gerarRelatorio, paraExcel, paraPdf, relatorios } from "../servidor/relatorios.ts";
 import { situacaoEdital } from "../servidor/situacao.ts";
 
 const d = hoje();
-const edital = (x = {}) => ({ nome: "Edital de teste", instituicao: "Instituição de teste", link_oficial: "https://exemplo.org/edital", confianca: "confirmado_oficial", ultima_verificacao: d, data_abertura: somarDias(d, -5), data_encerramento: somarDias(d, 10), areas: ["formacao_musical", "criancas_adolescentes", "educacao"], mecanismos: ["rouanet"], abrangencia: "nacional", ...x });
+let serie = 0;
+const edital = (x = {}) => ({ nome: `Edital de teste ${++serie}`, instituicao: "Instituição de teste", link_oficial: "https://exemplo.org/edital", confianca: "confirmado_oficial", ultima_verificacao: d, data_abertura: somarDias(d, -5), data_encerramento: somarDias(d, 10), areas: ["formacao_musical", "criancas_adolescentes", "educacao"], mecanismos: ["rouanet"], abrangencia: "nacional", ...x });
 const projeto = (x = {}) => ({ nome: "Projeto teste", mecanismo: "rouanet", situacao: "em_captacao", areas: ["formacao_musical", "musica_erudita", "criancas_adolescentes", "educacao"], municipio: "Porto Alegre", uf: "RS", valor_aprovado: 100000, valor_captado: 0, ...x });
 
 test("situação do edital depende de datas e de confirmação oficial", () => {
@@ -83,25 +84,16 @@ test("monitoramento detecta mudança de página e links novos", async () => {
   const db = novoBanco();
   const pagina = (t: string) => async (u: string) => ({ corpo: Buffer.from(`<html><body>${t}</body></html>`), mime: "text/html; charset=utf-8", urlFinal: u });
   const longo = "<p>Regulamento da seleção de projetos culturais com texto suficiente para a leitura da página de teste.</p>";
-  const f = salvar(db, "t", "fontes", { nome: "P", url: "https://exemplo.org/p", tipo: "pagina", ativa: true });
+  const f = salvar(db, "t", "fontes", { nome: "P", url: "https://exemplo.org/p", tipo: "pagina", grupo: "editais", ativa: true });
   await verificarFonte(db, f.id, pagina(longo));
   assert.equal(await verificarFonte(db, f.id, pagina(longo)), "Sem alteração");
   assert.equal(await verificarFonte(db, f.id, pagina(longo + "<p>Prazo prorrogado até o fim do mês.</p>")), "Alteração detectada");
   assert.match((db.prepare("SELECT mensagem FROM alertas").get() as Linha).mensagem, /Prazo prorrogado/);
-  const g = salvar(db, "t", "fontes", { nome: "Q", url: "https://exemplo.org/q", tipo: "portal", ativa: true });
+  const g = salvar(db, "t", "fontes", { nome: "Q", url: "https://exemplo.org/q", tipo: "portal", grupo: "editais", ativa: true });
   await verificarFonte(db, g.id, pagina('<a href="/edital-1">Edital de música 2027</a><a href="/x">Fale conosco agora</a>'));
   assert.deepEqual((db.prepare("SELECT url FROM achados").all() as Linha[]).map((x) => x.url), ["https://exemplo.org/edital-1"]);
   await assert.rejects(verificarFonte(db, f.id, async () => { throw new Error("fora do ar"); }));
   assert.match((db.prepare("SELECT ultimo_resultado r FROM fontes WHERE id = ?").get(f.id) as Linha).r, /Falha/);
-});
-
-test("rotina com falha espera antes de repetir", () => {
-  const db = novoBanco();
-  assert.ok(rotinaDevida(db, "prazos"));
-  db.prepare("INSERT INTO execucoes (rotina, inicio, ok) VALUES ('prazos', ?, 0)").run(new Date().toISOString());
-  assert.ok(!rotinaDevida(db, "prazos"));
-  assert.ok(rotinaDevida(db, "prazos", new Date(Date.now() + 4 * 3600e3)));
-  assert.equal(Object.keys(rotinas).length, 6);
 });
 
 test("endereços internos são bloqueados", async () => {

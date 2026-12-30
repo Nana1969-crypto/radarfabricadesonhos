@@ -7,7 +7,7 @@ import multipart from "@fastify/multipart";
 import estatico from "@fastify/static";
 import Fastify, { type FastifyRequest } from "fastify";
 import { conferirSenha, criarUsuario, DIAS_SESSAO, entrar, exigirSenhaForte, gerarHash, sair, usuarioDaSessao, type Usuario } from "./autenticacao.ts";
-import { agora, hoje, somarDias, type Banco, type Linha } from "./banco.ts";
+import { agora, diasEntre, hoje, somarDias, type Banco, type Linha } from "./banco.ts";
 import { analisarProjeto } from "./compatibilidade.ts";
 import { pesquisarOportunidades, responderCaptacao, responderNorma } from "./assistentes.ts";
 import { config, iaDisponivel, pastas } from "./config.ts";
@@ -15,7 +15,10 @@ import { enriquecer, ErroRegra, excluir, listar, salvar } from "./crud.ts";
 import { entidades } from "./entidades.ts";
 import { registrar } from "./historico.ts";
 import { ErroIA } from "./ia.ts";
-import { executarRotina, rotinas, verificarFonte } from "./monitoramento.ts";
+import { incluirEmpresa } from "./achados.ts";
+import { executarRotina, mudarAgenda, verAgenda } from "./agendador.ts";
+import { atualizacaoAtual, conferirNovidade, detalharAtualizacao, iniciarAtualizacao, listarAtualizacoes, listarNovidades } from "./atualizacao.ts";
+import { verificarFonte } from "./monitoramento.ts";
 import { decidirVersao, registrarVersao, verificarNorma } from "./norma/biblioteca.ts";
 import { buscarDispositivos, buscarTrechos, detectarMecanismo } from "./norma/busca.ts";
 import { compararVersoes } from "./norma/comparar.ts";
@@ -114,7 +117,8 @@ export async function criarApp(db: Banco) {
       funil: vocabulario.statusCrm.map((s) => ({ ...s, n: contatos.filter((c) => c.status === s.valor).length })),
       por_mecanismo: vocabulario.mecanismos.map((m) => ({ ...m, n: editais.filter((e) => !["encerrado", "suspenso"].includes(e.situacao) && e.mecanismos.includes(m.valor)).length })).filter((x) => x.n),
       projetos, triagem: n("SELECT count(*) n FROM achados WHERE situacao = 'novo'"), versoes_pendentes: n("SELECT count(*) n FROM norma_versoes WHERE estado = 'pendente'"), normas_sem_texto: n("SELECT count(*) n FROM normas WHERE id NOT IN (SELECT norma_id FROM norma_versoes)"),
-      atualizacao: db.prepare("SELECT rotina, max(fim) em FROM execucoes WHERE ok = 1 GROUP BY rotina").all(),
+      a_conferir: n("SELECT count(*) n FROM novidades WHERE conferir = 1 AND conferida_em IS NULL"),
+      atrasadas: config.agendador ? verAgenda(db).filter((a) => a.ativa && a.sucesso && diasEntre(hoje(new Date(a.sucesso)), d) > a.dias + 1).map((a) => ({ nome: a.nome, em: a.sucesso })) : [],
     };
   });
   app.get("/api/calendario", async (req) => { const q = req.query as Linha; return calendario(db, String(q.de ?? hoje()), q.ate ? String(q.ate) : undefined); });
@@ -206,14 +210,28 @@ export async function criarApp(db: Banco) {
   app.get("/api/assistentes/:qual", async (req) => (db.prepare("SELECT id, pergunta, resposta, em FROM conversas WHERE usuario_id = ? AND assistente = ? ORDER BY id DESC LIMIT 20").all(req.usuario.id, (req.params as Linha).qual) as Linha[]).reverse().map((c) => ({ ...c, resposta: JSON.parse(c.resposta) })));
   app.delete("/api/assistentes/:qual", async (req) => { db.prepare("DELETE FROM conversas WHERE usuario_id = ? AND assistente = ?").run(req.usuario.id, (req.params as Linha).qual); return { ok: true }; });
 
+  // ---- Atualizações e novidades
+  app.post("/api/atualizacoes", { ...editor, config: { rateLimit: { max: 6, timeWindow: "10 minutes" } } }, async (req) => {
+    const { id, fim } = iniciarAtualizacao(db, String((req.body as Linha)?.tipo ?? "completa") as "completa", "manual", req.usuario.nome);
+    fim.catch((e) => console.error("Atualização:", e));
+    return { id };
+  });
+  app.get("/api/atualizacoes/atual", async () => atualizacaoAtual(db));
+  app.get("/api/atualizacoes", admin, async () => listarAtualizacoes(db));
+  app.get("/api/atualizacoes/:id", async (req) => detalharAtualizacao(db, inteiro((req.params as Linha).id)));
+  app.get("/api/novidades", async (req) => { const q = req.query as Linha; return listarNovidades(db, { atualizacao: q.atualizacao ? inteiro(q.atualizacao) : undefined, categoria: q.categoria || undefined, dias: q.dias ? inteiro(q.dias) : undefined, pendentes: q.pendentes === "1" }); });
+  app.post("/api/novidades/:id/conferir", editor, async (req) => conferirNovidade(db, inteiro((req.params as Linha).id), req.usuario.nome, (req.body as Linha)?.aplicar === true));
+
   // ---- Monitoramento
   app.get("/api/monitoramento", async () => ({
-    rotinas: Object.entries(rotinas).map(([chave, r]) => ({ chave, nome: r.nome, dias: r.dias, ultima: db.prepare("SELECT * FROM execucoes WHERE rotina = ? ORDER BY id DESC LIMIT 1").get(chave) ?? null })),
+    agenda: verAgenda(db),
     achados: db.prepare("SELECT * FROM achados WHERE situacao = 'novo' ORDER BY id DESC LIMIT 200").all(), consultas: db.prepare("SELECT * FROM consultas ORDER BY id DESC LIMIT 50").all(),
   }));
-  app.post("/api/monitoramento/rotinas/:chave", { ...editor, ...caro }, async (req) => executarRotina(db, (req.params as Linha).chave));
+  app.post("/api/monitoramento/rotinas/:chave", { ...editor, ...caro }, async (req) => executarRotina(db, (req.params as Linha).chave, "manual", req.usuario.nome));
+  app.put("/api/agenda/:chave", admin, async (req) => mudarAgenda(db, (req.params as Linha).chave, (req.body ?? {}) as Linha, req.usuario.nome));
   app.post("/api/monitoramento/fontes/:id", { ...editor, ...caro }, async (req) => { try { return { resumo: await verificarFonte(db, inteiro((req.params as Linha).id)) }; } catch (e: any) { throw e instanceof ErroRegra ? e : new ErroRegra(e.message, 502); } });
   app.post("/api/monitoramento/pesquisar", { ...editor, config: { rateLimit: { max: 3, timeWindow: "10 minutes" } } }, async () => pesquisarOportunidades(db));
+  app.post("/api/achados/:id/empresa", editor, async (req) => incluirEmpresa(db, inteiro((req.params as Linha).id), req.usuario.nome));
   app.post("/api/achados/:id", editor, async (req) => {
     const b = req.body as Linha, id = inteiro((req.params as Linha).id);
     if (!["descartado", "cadastrado"].includes(b.situacao)) throw new ErroRegra("Situação inválida.");

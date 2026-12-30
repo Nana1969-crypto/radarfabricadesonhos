@@ -74,3 +74,17 @@ test("tentativas de acesso em excesso são bloqueadas", async () => {
   let s = 0; for (let i = 0; i < 9; i++) s = (await entrar("admin@teste.org", "x")).statusCode;
   assert.equal(s, 429);
 });
+
+test("atualizações: perfis, andamento e histórico pela API", async () => {
+  const c = async (metodo: "GET" | "POST" | "PUT", url: string, headers: any, payload?: any) => app.inject({ method: metodo, url, headers, ...(payload ? { payload } : {}) });
+  for (const [m, u] of [["POST", "/api/atualizacoes"], ["GET", "/api/atualizacoes"], ["PUT", "/api/agenda/editais"], ["POST", "/api/novidades/1/conferir"]] as const) assert.equal((await c(m, u, lei, m === "GET" ? undefined : {})).statusCode, 403, u);
+  assert.equal((await c("GET", "/api/novidades", lei)).statusCode, 200);
+  assert.equal((await c("POST", "/api/atualizacoes", adm, { tipo: "inventada" })).statusCode, 404);
+  // Sem fontes de patrocínio cadastradas neste banco, a execução termina sem acessar a internet.
+  db.prepare("DELETE FROM empresas").run(); db.prepare("DELETE FROM fontes").run();
+  const r = await c("POST", "/api/atualizacoes", adm, { tipo: "patrocinadores" }); assert.equal(r.statusCode, 200);
+  for (let i = 0; i < 50 && (await c("GET", "/api/atualizacoes/atual", adm)).json().andamento; i++) await new Promise((ok) => setTimeout(ok, 20));
+  const l = (await c("GET", "/api/atualizacoes", adm)).json(); assert.equal(l[0].id, r.json().id); assert.equal(l[0].estado, "concluida"); assert.equal(l[0].usuario, "Admin");
+  assert.equal((await c("PUT", "/api/agenda/normas", adm, { hora: 5 })).statusCode, 200);
+  assert.equal((await c("GET", "/api/monitoramento", adm)).json().agenda.find((a: any) => a.chave === "normas").hora, 5);
+});

@@ -13,6 +13,31 @@
 
 A situação do edital não é digitada. Para mudá-la, corrija as datas ou registre a verificação.
 
+## Atualizar o Radar
+
+O Radar pesquisa sozinho, no servidor, mesmo com o aplicativo fechado:
+
+| Quando (padrão) | O que consulta |
+|---|---|
+| Todo dia, 6h | Portais de editais e chamadas, página e regulamento de cada edital, prazos, projetos no SALIC |
+| Toda semana, 6h | Empresas, programas de patrocínio, canais de envio e patrocinadores no SALIC |
+| Toda semana, 6h | Legislação, normas e novas instruções normativas |
+| Todo dia, 7h | E-mail com os alertas novos, se configurado |
+
+**Atualizar agora.** No **Painel**, use **Atualizar Radar agora**. A tela mostra o andamento e, no fim, o resultado. Leva alguns minutos e continua no servidor se você sair da página. Só uma atualização roda por vez.
+
+**Ver o que mudou.** **O que mudou no Radar** mostra só as novidades, com fonte e data de identificação. Nas que pedem conferência:
+
+- **Atualizar prazo**: use depois de abrir a fonte. Só então a data muda no cadastro, em seu nome.
+- **Manter prazo atual** ou **Marcar como conferida**: encerra a pendência sem mudar nada.
+- Norma alterada: compare e valide na **Biblioteca jurídica**. Até lá, vale a versão anterior.
+
+**Triagem.** Editais, empresas e normas encontrados ficam em **Monitoramento → Triagem**. Nada entra no cadastro sozinho. O aviso “Possível duplicata” pede comparação antes de cadastrar.
+
+**Consultar execuções passadas.** **Histórico de atualizações** (só administração) mostra data, tipo de pesquisa, cada fonte consultada, erros, novidades e situação. “Concluída com falhas” quer dizer que parte das fontes não respondeu; abra **Detalhes** e confira essas fontes manualmente.
+
+**Mudar a agenda ou as fontes.** Em **Monitoramento**, a administração escolhe frequência e hora de cada rotina. Ao incluir uma fonte, o campo **Assunto** define em qual atualização ela entra.
+
 ## Rotina sugerida
 
 **Todo dia:** abra o **Painel** e veja “Precisa da sua atenção” e “Próximos prazos”.

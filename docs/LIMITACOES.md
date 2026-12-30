@@ -16,11 +16,14 @@ Situação em 30/12/2026.
 - **Respostas redigidas por IA** e pesquisa na web: o código existe, mas não havia chave para testar. O modo de consulta, sem IA, foi testado com as normas reais.
 - **Envio de e-mail** com um provedor real.
 - **Publicação com Docker** e certificado HTTPS.
-- **Rotinas automáticas por vários dias seguidos.** Foram executadas manualmente e em testes.
+- **Rotinas automáticas por vários dias seguidos.** O disparo automático foi observado com o servidor recém-iniciado; a passagem de dias e semanas foi testada com datas simuladas.
 
 ## Limites do funcionamento
 
-- O monitoramento só cobre as páginas cadastradas e avisa que algo mudou; não interpreta a mudança nem altera editais sozinho.
+- Sem `ANTHROPIC_API_KEY`, a pesquisa cobre só as fontes cadastradas, as páginas de editais e empresas e o SALIC. Edital publicado fora delas não é encontrado.
+- Páginas montadas por JavaScript (Shell e alguns portais Prosas) e sites que bloqueiam leitura automática (Petrobras Cultural e BRDE, nos testes) não são lidos. A falha aparece no resultado e precisa de conferência manual.
+- A leitura de prazos reconhece formatos comuns de data. Prazo em imagem, em tabela incomum ou só no anexo pode passar despercebido.
+- As atualizações só rodam com o servidor ligado. Se ele ficar desligado, a pesquisa atrasada roda quando voltar, e o Painel avisa.
 - Na verificação real de 30/12/2026, 8 das 13 páginas monitoradas responderam. Shell, Petrobras, Banrisul, BRDE e Instituto Unimed/RS recusaram o acesso ou não exibiram texto: precisam de conferência manual periódica.
 - A coleta não lê PDF digitalizado como imagem, páginas que exigem acesso ou conteúdo carregado por JavaScript.
 - Vigência de norma é sempre decisão de uma pessoa. O sistema detecta mudança de texto, não revogação feita por outro ato.

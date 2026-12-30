@@ -21,6 +21,7 @@ const tons: Record<string, string> = {
   edital_aberto: "ok", cadastro_continuo: "ok", selecao_periodica: "info", sob_consulta: "info", programa_sem_chamada: "neutro", sem_canal: "neutro",
   alta: "ok", media: "info", baixa: "neutro", vigente: "ok", alterada: "info", nao_verificada: "atencao", revogada: "erro", minuta: "neutro",
   aprovada: "ok", patrocinio_formalizado: "ok", recusada: "erro", proposta_enviada: "info", em_analise: "info", contato_pendente: "atencao", sem_retorno: "neutro",
+  concluida: "ok", parcial: "atencao", falhou: "erro", interrompida: "atencao", andamento: "info",
   em_captacao: "info", captacao_concluida: "ok", financiada: "ok", a_captar: "atencao", atual: "ok", pendente: "atencao", substituida: "neutro", rejeitada: "neutro",
 };
 const marcas: Record<string, string> = { ok: "●", info: "◐", atencao: "▲", neutro: "○", erro: "■" };
@@ -43,10 +44,10 @@ export function Dialogo({ titulo, fechar, children, largo }: { titulo: string; f
   return <dialog ref={ref} className={largo ? "largo" : ""} onCancel={(e) => { e.preventDefault(); fechar(); }} aria-label={titulo}><div className="dialogo-topo"><h2>{titulo}</h2><button className="fechar" onClick={fechar} aria-label="Fechar">×</button></div>{children}</dialog>;
 }
 
-export function Confirmar({ titulo, texto, acao, aoConfirmar, fechar }: { titulo: string; texto: string; acao: string; aoConfirmar: () => Promise<unknown>; fechar: () => void }) {
+export function Confirmar({ titulo, texto, acao, aoConfirmar, fechar, perigo = true }: { titulo: string; texto: string; acao: string; perigo?: boolean; aoConfirmar: () => Promise<unknown>; fechar: () => void }) {
   const { avisar } = useRadar();
   const [ocupado, set] = useState(false);
-  return <Dialogo titulo={titulo} fechar={fechar}><p className="dialogo-texto">{texto}</p><div className="dialogo-acoes"><button className="botao secundario" onClick={fechar}>Cancelar</button><button className="botao perigo" disabled={ocupado} onClick={async () => { set(true); try { await aoConfirmar(); } catch (e: any) { avisar(e.message, true); } finally { set(false); fechar(); } }}>{acao}</button></div></Dialogo>;
+  return <Dialogo titulo={titulo} fechar={fechar}><p className="dialogo-texto">{texto}</p><div className="dialogo-acoes"><button className="botao secundario" onClick={fechar}>Cancelar</button><button className={perigo ? "botao perigo" : "botao"} disabled={ocupado} onClick={async () => { set(true); try { await aoConfirmar(); } catch (e: any) { avisar(e.message, true); } finally { set(false); fechar(); } }}>{acao}</button></div></Dialogo>;
 }
 
 function Entrada({ c, valor, mudar, erro }: { c: Campo; valor: any; mudar: (v: any) => void; erro?: string }) {

@@ -130,6 +130,7 @@ export const entidades: Record<string, Entidade> = {
     tabela: "fontes", singular: "fonte monitorada", titulo: "nome", ordem: "nome COLLATE NOCASE",
     campos: [
       c("nome", "Nome", "texto", { obrigatorio: true }), c("url", "Endereço", "url", { obrigatorio: true }), c("tipo", "Tipo", "opcao", { opcoes: v.tiposFonte, obrigatorio: true }),
+      c("grupo", "Assunto", "opcao", { opcoes: v.gruposFonte, obrigatorio: true, ajuda: "Define em qual atualização a fonte é consultada." }),
       c("palavras_chave", "Palavras-chave dos links", "texto", { ajuda: "Só para portais. Separe por vírgula. Vazio: edital, chamada, seleção, patrocínio, inscrições, projetos culturais." }),
       c("edital_id", "Edital relacionado", "ref", { ref: "editais" }), c("empresa_id", "Empresa relacionada", "ref", { ref: "empresas" }), c("ativa", "Monitorar", "booleano"),
     ],

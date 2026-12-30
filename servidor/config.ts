@@ -14,6 +14,10 @@ export const config = {
   backupsMantidos: Number(env.BACKUPS_MANTIDOS || 14),
   /** Após quantos dias sem verificar uma informação ela passa a ser exibida como desatualizada. */
   diasValidadeVerificacao: 15,
+  /** Endereço do sistema, para os links dos e-mails. */
+  urlPublica: (env.URL_PUBLICA || "").replace(/\/+$/, ""),
+  /** Pesquisa na web com IA dentro das atualizações. Só ocorre com ANTHROPIC_API_KEY. */
+  pesquisaIA: env.PESQUISA_IA !== "false",
   smtp: env.SMTP_HOST && env.EMAIL_ALERTAS && env.EMAIL_REMETENTE
     ? {
         host: env.SMTP_HOST,

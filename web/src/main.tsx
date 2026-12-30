@@ -11,13 +11,14 @@ import { Painel } from "./paginas/Painel.tsx";
 import { CadastroContinuo, Edital, Editais, Empresa, Empresas } from "./paginas/Oportunidades.tsx";
 import { Calendario, Compatibilidade, Contato, Contatos, Projeto, Projetos } from "./paginas/Captacao.tsx";
 import { Assistentes, Biblioteca, Norma } from "./paginas/Conhecimento.tsx";
+import { HistoricoAtualizacoes, Novidades } from "./paginas/Atualizacoes.tsx";
 import { Administracao, Alertas, Monitoramento, Relatorios } from "./paginas/Gestao.tsx";
 
 const menu: [string, [string, string][]][] = [
-  ["Oportunidades", [["/", "Painel"], ["/editais", "Editais"], ["/empresas", "Empresas"], ["/cadastro-continuo", "Cadastro contínuo"], ["/calendario", "Calendário"], ["/alertas", "Alertas"]]],
+  ["Oportunidades", [["/", "Painel"], ["/novidades", "O que mudou no Radar"], ["/editais", "Editais"], ["/empresas", "Empresas"], ["/cadastro-continuo", "Cadastro contínuo"], ["/calendario", "Calendário"], ["/alertas", "Alertas"]]],
   ["Captação", [["/projetos", "Projetos"], ["/compatibilidade", "Compatibilidade"], ["/contatos", "Contatos"]]],
   ["Conhecimento", [["/biblioteca", "Biblioteca jurídica"], ["/assistentes", "Assistentes"]]],
-  ["Gestão", [["/relatorios", "Relatórios"], ["/monitoramento", "Monitoramento"], ["/administracao", "Administração"]]],
+  ["Gestão", [["/relatorios", "Relatórios"], ["/monitoramento", "Monitoramento"], ["/historico-atualizacoes", "Histórico de atualizações"], ["/administracao", "Administração"]]],
 ];
 
 function Casca({ sair }: { sair: () => void }) {
@@ -28,11 +29,11 @@ function Casca({ sair }: { sair: () => void }) {
     <div className="barra"><Marca claro /><button onClick={() => setAberto(true)} aria-expanded={aberto}>Menu</button></div>
     {aberto && <div className="veu" onClick={() => setAberto(false)} />}
     <aside className={`lateral ${aberto ? "aberta" : ""}`}><Marca claro />
-      <nav aria-label="Principal">{menu.map(([g, itens]) => <div key={g}><h2>{g}</h2>{itens.filter(([p]) => p !== "/administracao" || u.papel === "admin").map(([p, r]) => <NavLink key={p} to={p} end={p === "/"}>{r}{p === "/alertas" && u.alertas > 0 && <span className="contador">{u.alertas}</span>}</NavLink>)}</div>)}</nav>
+      <nav aria-label="Principal">{menu.map(([g, itens]) => <div key={g}><h2>{g}</h2>{itens.filter(([p]) => !["/administracao", "/historico-atualizacoes"].includes(p) || u.papel === "admin").map(([p, r]) => <NavLink key={p} to={p} end={p === "/"}>{r}{p === "/alertas" && u.alertas > 0 && <span className="contador">{u.alertas}</span>}</NavLink>)}</div>)}</nav>
       <div className="conta"><div>{u.nome}</div><button onClick={() => setSenha(true)}>Trocar senha</button><button onClick={sair}>Sair</button></div>
     </aside>
     <main><Routes>
-      <Route path="/" element={<Painel />} /><Route path="/editais" element={<Editais />} /><Route path="/editais/:id" element={<Edital />} /><Route path="/empresas" element={<Empresas />} /><Route path="/empresas/:id" element={<Empresa />} />
+      <Route path="/" element={<Painel />} /><Route path="/novidades" element={<Novidades />} /><Route path="/historico-atualizacoes" element={<HistoricoAtualizacoes />} /><Route path="/editais" element={<Editais />} /><Route path="/editais/:id" element={<Edital />} /><Route path="/empresas" element={<Empresas />} /><Route path="/empresas/:id" element={<Empresa />} />
       <Route path="/cadastro-continuo" element={<CadastroContinuo />} /><Route path="/calendario" element={<Calendario />} /><Route path="/alertas" element={<Alertas />} />
       <Route path="/projetos" element={<Projetos />} /><Route path="/projetos/:id" element={<Projeto />} /><Route path="/compatibilidade" element={<Compatibilidade />} /><Route path="/contatos" element={<Contatos />} /><Route path="/contatos/:id" element={<Contato />} />
       <Route path="/biblioteca" element={<Biblioteca />} /><Route path="/biblioteca/:id" element={<Norma />} /><Route path="/assistentes" element={<Assistentes />} />

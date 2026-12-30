@@ -3,8 +3,8 @@ import path from "node:path";
 import { agora, hoje, type Banco, type Linha } from "../banco.ts";
 import { pastas } from "../config.ts";
 import { ErroRegra } from "../crud.ts";
-import { alertar, registrar } from "../historico.ts";
-import { baixar } from "../rede.ts";
+import { alertar, novidade, registrar, registrarConsulta } from "../historico.ts";
+import { baixar, type Baixado } from "../rede.ts";
 import { normalizar, radicais, sha256 } from "../texto.ts";
 import { compararVersoes } from "./comparar.ts";
 import { arquivoParaTexto, interpretarArticulado, montarTrechos, trechosLivres } from "./interpretar.ts";
@@ -46,6 +46,7 @@ export async function registrarVersao(db: Banco, normaId: number, arq: { corpo: 
       .run(normaId, numero, atual ? "pendente" : "atual", arq.origem, arquivo, arq.nome, pdf ? "application/pdf" : arq.mime, sha256(arq.corpo), hashTexto, texto, agora(), nota).lastInsertRowid);
     indexar(db, id, texto, norma.tipo);
     registrar(db, usuario, atual ? "nova versão coletada" : "primeira versão coletada", "normas", normaId, norma.nome, null, { versao: numero, origem: arq.origem, dispositivos_modificados: mudancas.length });
+    if (atual) novidade(db, { chave: `norma-${normaId}-v${numero}`, categoria: "norma", titulo: `Possível alteração: ${norma.apelido || norma.nome}`, detalhe: `${mudancas.length} dispositivo(s) com diferença${mudancas.length ? `: ${mudancas.slice(0, 5).map((m) => m.rotulo).join(", ")}` : ""}. A versão atual continua em uso até a validação.`, fonte_url: arq.origem.startsWith("http") ? arq.origem : norma.link_oficial, link: `/biblioteca/${normaId}`, conferir: true, tipoAlerta: false });
     if (atual) alertar(db, { chave: `norma-${normaId}-v${numero}`, tipo: "norma", titulo: `Possível alteração: ${norma.apelido || norma.nome}`, mensagem: `${mudancas.length} dispositivo(s) com diferença. A versão atual continua em uso até a validação.`, link: `/biblioteca/${normaId}` });
     return id;
   })();
@@ -74,12 +75,12 @@ export function decidirVersao(db: Banco, versaoId: number, aprovar: boolean, usu
   })();
 }
 
-export async function verificarNorma(db: Banco, normaId: number, usuario = "sistema"): Promise<ResultadoVersao> {
+export async function verificarNorma(db: Banco, normaId: number, usuario = "sistema", obter: (u: string) => Promise<Baixado> = baixar): Promise<ResultadoVersao> {
   const n = db.prepare("SELECT * FROM normas WHERE id = ?").get(normaId) as Linha | undefined;
   if (!n) throw new ErroRegra("Norma não encontrada.", 404);
-  const log = (ok: boolean, detalhe: string) => db.prepare("INSERT INTO consultas (alvo, alvo_id, url, em, ok, detalhe) VALUES ('norma',?,?,?,?,?)").run(normaId, n.link_oficial, agora(), ok ? 1 : 0, detalhe);
+  const log = (ok: boolean, detalhe: string) => registrarConsulta(db, "norma", normaId, n.link_oficial, ok, detalhe);
   try {
-    const b = await baixar(n.link_oficial);
+    const b = await obter(n.link_oficial);
     const r = await registrarVersao(db, normaId, { ...b, nome: decodeURIComponent(new URL(b.urlFinal).pathname.split("/").pop() || "documento"), origem: b.urlFinal }, usuario);
     db.prepare("UPDATE normas SET ultima_verificacao = ? WHERE id = ?").run(hoje(), normaId);
     log(true, { inalterada: "Sem alteração", primeira: "Primeira versão armazenada", pendente: "Alteração detectada, aguardando validação" }[r.situacao]);

@@ -1,4 +1,6 @@
-import { agora, hoje, type Banco, type Linha } from "./banco.ts";
+import { registrarAchado } from "./achados.ts";
+import { novidade } from "./historico.ts";
+import { hoje, type Banco, type Linha } from "./banco.ts";
 import { analisarProjeto } from "./compatibilidade.ts";
 import { iaDisponivel } from "./config.ts";
 import { br, listar } from "./crud.ts";
@@ -204,6 +206,9 @@ export async function pesquisarOportunidades(db: Banco): Promise<{ novos: number
   const lista = ((uso as any)?.input?.achados ?? []) as { titulo: string; url: string; resumo: string }[];
   const reais = urlsPesquisadas(r);
   let novos = 0;
-  for (const a of lista) if (reais.has(a.url)) novos += db.prepare("INSERT OR IGNORE INTO achados (titulo, url, resumo, origem, criado_em) VALUES (?,?,?,'Pesquisa com IA',?)").run(a.titulo.slice(0, 300), a.url, a.resumo.slice(0, 1000), agora()).changes;
+  for (const a of lista) if (reais.has(a.url)) {
+    const id = registrarAchado(db, { titulo: a.titulo, url: a.url, resumo: a.resumo.slice(0, 1000), origem: "Pesquisa com IA" });
+    if (id) { novos++; novidade(db, { chave: `achado-${id}`, categoria: "oportunidade", titulo: a.titulo, detalhe: `${a.resumo} Encontrado em pesquisa na web; não confirmado.`, fonte_url: a.url, link: "/monitoramento", conferir: true, tipoAlerta: "novo_edital" }); }
+  }
   return { novos, vistos: lista.length };
 }

@@ -1,6 +1,7 @@
 import PDFDocument from "pdfkit";
 import writeXlsx from "write-excel-file/node";
 import { diasEntre, hoje, type Banco, type Linha } from "./banco.ts";
+import { listarAtualizacoes, listarNovidades } from "./atualizacao.ts";
 import { analisarProjeto } from "./compatibilidade.ts";
 import { br, ErroRegra, listar } from "./crud.ts";
 import { rotulo, vocabulario as v } from "./vocabulario.ts";
@@ -9,6 +10,7 @@ type Coluna = { titulo: string; largura: number; tipo?: "dinheiro" };
 export type Relatorio = { titulo: string; nota?: string; colunas: Coluna[]; linhas: (string | number | null)[][] };
 const c = (titulo: string, largura: number, tipo?: "dinheiro"): Coluna => ({ titulo, largura, tipo });
 const varios = (l: readonly { valor: string; rotulo: string }[], xs: string[]) => xs.map((x) => rotulo(l, x)).join(", ");
+const dataHora = (d: string) => new Date(d).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" });
 const conf = (l: Linha) => `${rotulo(v.confiancas, l.confianca)}, ${l.ultima_verificacao ? `em ${br(l.ultima_verificacao)}` : "nunca verificado"}`;
 
 const colEdital = [c("Edital", 34), c("Instituição", 20), c("Mecanismo", 18), c("Abertura", 11), c("Encerramento", 12), c("Máximo por projeto", 15, "dinheiro"), c("Situação", 14), c("Verificação", 20), c("Fonte", 30)];
@@ -37,7 +39,9 @@ export const relatorios: Record<string, { titulo: string; gerar: (db: Banco) => 
   "resultados": { titulo: "Resultados da captação", gerar: (db) => ({ titulo: "Resultados da captação", colunas: [c("Projeto", 34), c("PRONAC", 11), c("Situação", 20), c("Aprovado", 14, "dinheiro"), c("Captado", 14, "dinheiro"), c("Saldo", 14, "dinheiro"), c("Formalizado pelo Radar", 15, "dinheiro"), c("Conferido no SALIC", 14)],
     linhas: listar(db, "projetos").map((p) => [p.nome, p.pronac, rotulo(v.situacoesProjeto, p.situacao), p.valor_aprovado, p.valor_captado, p.saldo_captacao, (db.prepare("SELECT sum(valor_formalizado) s FROM relacionamentos WHERE projeto_id = ? AND status = 'patrocinio_formalizado'").get(p.id) as Linha).s ?? 0, p.salic_confirmado_em ? br(p.salic_confirmado_em) : "Pendente"]) }) },
   "prazos": { titulo: "Prazos próximos", gerar: (db) => { const d = hoje(); return { titulo: "Prazos próximos (60 dias)", colunas: [c("Data", 11), c("Faltam (dias)", 9), c("Tipo", 24), c("Assunto", 56), c("Confirmação", 22)], linhas: calendario(db, d, undefined).filter((x) => diasEntre(d, x.data) <= 60).map((x) => [br(x.data), diasEntre(d, x.data), x.tipo, x.titulo, x.confirmado ? "Confirmado" : "A confirmar"]) }; } },
-  "historico": { titulo: "Histórico de atualizações", gerar: (db) => ({ titulo: "Histórico de atualizações", nota: "Últimos 1.000 registros.", colunas: [c("Data", 16), c("Usuário", 18), c("Ação", 20), c("Tipo", 14), c("Registro", 40), c("Campos alterados", 44)], linhas: (db.prepare("SELECT * FROM historico ORDER BY id DESC LIMIT 1000").all() as Linha[]).map((h) => [new Date(h.em).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }), h.usuario, h.acao, h.entidade, h.titulo, Object.keys(JSON.parse(h.mudancas || "{}")).join(", ")]) }) },
+  "novidades": { titulo: "O que mudou no Radar", gerar: (db) => ({ titulo: "O que mudou no Radar (30 dias)", colunas: [c("Identificada em", 15), c("Tipo", 18), c("Novidade", 36), c("Detalhe", 50), c("Conferência", 14), c("Fonte", 34)], linhas: listarNovidades(db, { dias: 30 }).map((n) => [dataHora(n.em), rotulo(v.categoriasNovidade, n.categoria), n.titulo, n.detalhe, n.conferida_em ? "Conferida" : n.conferir ? "Pendente" : "", n.fonte_url]) }) },
+  "atualizacoes": { titulo: "Histórico de atualizações", gerar: (db) => ({ titulo: "Histórico de atualizações", nota: "Últimas 300 execuções.", colunas: [c("Início", 15), c("Fim", 15), c("Pesquisa", 28), c("Origem", 20), c("Situação", 18), c("Consultas", 10), c("Falhas", 9), c("Novidades", 10), c("Erro", 30)], linhas: listarAtualizacoes(db, 300).map((a) => [dataHora(a.inicio), a.fim ? dataHora(a.fim) : "", rotulo(v.tiposAtualizacao, a.tipo), `${a.gatilho === "manual" ? "Manual" : "Automática"}, ${a.usuario}`, rotulo(v.estadosAtualizacao, a.estado), a.consultadas, a.falhas, a.novidades, a.erro]) }) },
+  "historico": { titulo: "Histórico de alterações nos cadastros", gerar: (db) => ({ titulo: "Histórico de alterações nos cadastros", nota: "Últimos 1.000 registros.", colunas: [c("Data", 16), c("Usuário", 18), c("Ação", 20), c("Tipo", 14), c("Registro", 40), c("Campos alterados", 44)], linhas: (db.prepare("SELECT * FROM historico ORDER BY id DESC LIMIT 1000").all() as Linha[]).map((h) => [new Date(h.em).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }), h.usuario, h.acao, h.entidade, h.titulo, Object.keys(JSON.parse(h.mudancas || "{}")).join(", ")]) }) },
 };
 
 export type ItemCalendario = { data: string; data_fim?: string | null; tipo: string; grupo: string; titulo: string; link: string; confirmado: boolean };

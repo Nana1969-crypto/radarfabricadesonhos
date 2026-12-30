@@ -1,7 +1,8 @@
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { data, dataHora, reais, rot, useApi, useRadar, type Linha } from "../api.ts";
 import { Cabecalho, Estado, Selo } from "../componentes.tsx";
+import { AtualizarRadar } from "./Atualizacoes.tsx";
 
 const meses = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 export const DataCurta = ({ d }: { d: string }) => <time dateTime={d}>{d.slice(8, 10)}<small>{meses[Number(d.slice(5, 7)) - 1]}</small></time>;
@@ -14,19 +15,25 @@ const Ind = ({ n, r, s, para }: { n: ReactNode; r: string; s?: string; para: str
 
 export function Painel() {
   const { meta } = useRadar();
-  const { dados: d, erro } = useApi<Linha>("/painel");
+  const { dados: novo, erro, recarregar } = useApi<Linha>("/painel");
+  // Mantém o painel na tela enquanto os números são recarregados.
+  const guardado = useRef<Linha | null>(null);
+  if (novo) guardado.current = novo;
+  const d = guardado.current;
   if (!d) return <Estado erro={erro} />;
-  const ult = (k: string) => d.atualizacao.find((x: Linha) => x.rotina === k)?.em;
   const pend: [boolean, ReactNode][] = [
     [d.projetos.some((p: Linha) => p.salic_pendente && !p.captacao_encerrada), <>Há projeto em captação sem conferência no SALIC. <Link to="/projetos">Conferir projetos</Link></>],
     [d.a_confirmar > 0, <>{d.a_confirmar} edital(is) precisam de confirmação na fonte oficial. <Link to="/editais?situacao=a_confirmar">Ver editais</Link></>],
     [d.versoes_pendentes > 0, <>{d.versoes_pendentes} versão(ões) de norma aguardam validação. <Link to="/biblioteca">Abrir biblioteca</Link></>],
     [d.normas_sem_texto > 0, <>{d.normas_sem_texto} norma(s) ainda estão sem o texto armazenado. <Link to="/biblioteca">Abrir biblioteca</Link></>],
-    [d.triagem > 0, <>{d.triagem} link(s) aguardam triagem. <Link to="/monitoramento">Fazer triagem</Link></>],
+    [d.atrasadas.length > 0, <>Atualização automática atrasada: {d.atrasadas.map((a: Linha) => `${a.nome} (última em ${dataHora(a.em)})`).join("; ")}. Confira se o servidor ficou desligado.</>],
+    [d.a_conferir > 0, <>{d.a_conferir} novidade(s) precisam de conferência. <Link to="/novidades?pendentes=1">Conferir</Link></>],
+    [d.triagem > 0, <>{d.triagem} item(ns) aguardam triagem. <Link to="/monitoramento">Fazer triagem</Link></>],
   ];
   const ativas = pend.filter(([c]) => c);
   return <>
-    <Cabecalho titulo="Painel" sub={ult("fontes") ? `Páginas monitoradas consultadas em ${dataHora(ult("fontes"))}.` : "As páginas monitoradas ainda não foram consultadas com sucesso."} />
+    <Cabecalho titulo="Painel" />
+    <AtualizarRadar aoTerminar={recarregar} />
     <div className="indicadores">
       <Ind n={d.editais_abertos} r="Editais abertos" s={`${d.a_confirmar} a confirmar, ${d.futuros} futuros`} para="/editais" />
       <Ind n={d.continuos} r="Cadastro contínuo" s={`${d.continuos_a_confirmar} a confirmar`} para="/cadastro-continuo" />
